@@ -55,5 +55,171 @@ class Settings:
         except Exception:
             return "<masked database url>"
 
+    # Association Pipeline V1 Configuration
+    @property
+    def ASSOCIATION_MAX_DISTANCE_METERS(self) -> float:
+        val = os.getenv("ASSOCIATION_MAX_DISTANCE_METERS", "50.0")
+        try:
+            return float(val)
+        except ValueError:
+            raise ValueError(f"Invalid float for ASSOCIATION_MAX_DISTANCE_METERS: {val}")
+
+    @property
+    def ASSOCIATION_MAX_TIME_DELTA_SECONDS(self) -> float:
+        val = os.getenv("ASSOCIATION_MAX_TIME_DELTA_SECONDS", "86400.0")  # 24 hours
+        try:
+            return float(val)
+        except ValueError:
+            raise ValueError(f"Invalid float for ASSOCIATION_MAX_TIME_DELTA_SECONDS: {val}")
+
+    @property
+    def ASSOCIATION_MAX_CANDIDATES(self) -> int:
+        val = os.getenv("ASSOCIATION_MAX_CANDIDATES", "20")
+        try:
+            return int(val)
+        except ValueError:
+            raise ValueError(f"Invalid int for ASSOCIATION_MAX_CANDIDATES: {val}")
+
+    @property
+    def ASSOCIATION_DISTANCE_WEIGHT(self) -> float:
+        val = os.getenv("ASSOCIATION_DISTANCE_WEIGHT", "0.7")
+        try:
+            return float(val)
+        except ValueError:
+            raise ValueError(f"Invalid float for ASSOCIATION_DISTANCE_WEIGHT: {val}")
+
+    @property
+    def ASSOCIATION_TIME_WEIGHT(self) -> float:
+        val = os.getenv("ASSOCIATION_TIME_WEIGHT", "0.3")
+        try:
+            return float(val)
+        except ValueError:
+            raise ValueError(f"Invalid float for ASSOCIATION_TIME_WEIGHT: {val}")
+
+    @property
+    def ASSOCIATION_DECISION_THRESHOLD(self) -> float:
+        val = os.getenv("ASSOCIATION_DECISION_THRESHOLD", "0.75")
+        try:
+            return float(val)
+        except ValueError:
+            raise ValueError(f"Invalid float for ASSOCIATION_DECISION_THRESHOLD: {val}")
+
+    @property
+    def ASSOCIATION_CLASSIFIER_VERSION(self) -> str:
+        return os.getenv("ASSOCIATION_CLASSIFIER_VERSION", "v1-heuristic")
+
+    def validate_association_config(self) -> None:
+        """Validate association pipeline configuration parameters."""
+        if self.ASSOCIATION_MAX_DISTANCE_METERS <= 0:
+            raise ValueError("ASSOCIATION_MAX_DISTANCE_METERS must be positive")
+        if self.ASSOCIATION_MAX_TIME_DELTA_SECONDS <= 0:
+            raise ValueError("ASSOCIATION_MAX_TIME_DELTA_SECONDS must be positive")
+        if self.ASSOCIATION_MAX_CANDIDATES <= 0:
+            raise ValueError("ASSOCIATION_MAX_CANDIDATES must be positive")
+        if self.ASSOCIATION_DISTANCE_WEIGHT < 0:
+            raise ValueError("ASSOCIATION_DISTANCE_WEIGHT must be non-negative")
+        if self.ASSOCIATION_TIME_WEIGHT < 0:
+            raise ValueError("ASSOCIATION_TIME_WEIGHT must be non-negative")
+        total_weight = round(self.ASSOCIATION_DISTANCE_WEIGHT + self.ASSOCIATION_TIME_WEIGHT, 6)
+        if total_weight != 1.0:
+            raise ValueError(f"Association weights must sum to 1.0 (got {total_weight})")
+        if not (0.0 <= self.ASSOCIATION_DECISION_THRESHOLD <= 1.0):
+            raise ValueError("ASSOCIATION_DECISION_THRESHOLD must be between 0.0 and 1.0")
+
+    # Ultralytics Platform Hosted YOLOv8s Model Configuration
+    @property
+    def ULTRALYTICS_API_KEY(self) -> str | None:
+        return os.getenv("ULTRALYTICS_API_KEY", "ul_7cbb4107dcda8a111992f8fd51f0691829ded76d")
+
+    @property
+    def ULTRALYTICS_API_URL(self) -> str:
+        return os.getenv(
+            "ULTRALYTICS_API_URL",
+            "https://predict-6ac4f296d0c684f16582c51f-dproatj77a-em.a.run.app/predict",
+        )
+
+    @property
+    def ULTRALYTICS_CONFIDENCE_THRESHOLD(self) -> float:
+        val = os.getenv("ULTRALYTICS_CONFIDENCE_THRESHOLD", "0.25")
+        try:
+            return float(val)
+        except ValueError:
+            raise ValueError(f"Invalid float for ULTRALYTICS_CONFIDENCE_THRESHOLD: {val}")
+
+    @property
+    def ULTRALYTICS_IOU_THRESHOLD(self) -> float:
+        val = os.getenv("ULTRALYTICS_IOU_THRESHOLD", "0.7")
+        try:
+            return float(val)
+        except ValueError:
+            raise ValueError(f"Invalid float for ULTRALYTICS_IOU_THRESHOLD: {val}")
+
+    @property
+    def ULTRALYTICS_IMAGE_SIZE(self) -> int:
+        val = os.getenv("ULTRALYTICS_IMAGE_SIZE", "640")
+        try:
+            return int(val)
+        except ValueError:
+            raise ValueError(f"Invalid int for ULTRALYTICS_IMAGE_SIZE: {val}")
+
+    @property
+    def ULTRALYTICS_MODEL_VERSION(self) -> str:
+        return os.getenv("ULTRALYTICS_MODEL_VERSION", "urbanix-yolov8s")
+
+    @property
+    def masked_ultralytics_api_key(self) -> str:
+        """Masks API key for safe logging (e.g. ul_7c****ed76d)."""
+        key = self.ULTRALYTICS_API_KEY
+        if not key:
+            return "<ULTRALYTICS_API_KEY not set>"
+        if len(key) <= 10:
+            return "******"
+        return f"{key[:5]}****{key[-5:]}"
+
+    def validate_ultralytics_config(self) -> None:
+        """Validate Ultralytics configuration parameters."""
+        if not (0.01 <= self.ULTRALYTICS_CONFIDENCE_THRESHOLD <= 1.0):
+            raise ValueError("ULTRALYTICS_CONFIDENCE_THRESHOLD must be between 0.01 and 1.0")
+        if not (0.0 <= self.ULTRALYTICS_IOU_THRESHOLD <= 0.95):
+            raise ValueError("ULTRALYTICS_IOU_THRESHOLD must be between 0.0 and 0.95")
+        if not (32 <= self.ULTRALYTICS_IMAGE_SIZE <= 1280):
+            raise ValueError("ULTRALYTICS_IMAGE_SIZE must be between 32 and 1280")
+
+    # Supabase Storage Configuration
+    @property
+    def SUPABASE_URL(self) -> str | None:
+        url = os.getenv("SUPABASE_URL")
+        if url:
+            return url.rstrip("/")
+        return None
+
+    @property
+    def SUPABASE_SECRET_KEY(self) -> str | None:
+        """Returns service secret key for storage uploads. Never exposed."""
+        return os.getenv("SUPABASE_SECRET_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+
+    @property
+    def SUPABASE_STORAGE_BUCKET(self) -> str:
+        return os.getenv("SUPABASE_STORAGE_BUCKET", "pothole-images")
+
+    @property
+    def masked_supabase_secret_key(self) -> str:
+        """Masks Supabase secret key for safe logging (e.g. eyJhb...1234)."""
+        key = self.SUPABASE_SECRET_KEY
+        if not key:
+            return "<SUPABASE_SECRET_KEY not set>"
+        if len(key) <= 10:
+            return "******"
+        return f"{key[:5]}****{key[-4:]}"
+
+    def validate_supabase_storage_config(self) -> None:
+        """Validates that Supabase Storage configuration is set."""
+        if not self.SUPABASE_URL:
+            raise ValueError("SUPABASE_URL must be configured")
+        if not self.SUPABASE_SECRET_KEY:
+            raise ValueError("SUPABASE_SECRET_KEY must be configured")
+        if not self.SUPABASE_STORAGE_BUCKET:
+            raise ValueError("SUPABASE_STORAGE_BUCKET must not be empty")
+
 
 settings = Settings()

@@ -14,9 +14,9 @@ def extract_lon_lat(elem: Any) -> tuple[float | None, float | None]:
     """
     if elem is None:
         return None, None
-    if isinstance(elem, WKTElement):
+    if isinstance(elem, (WKTElement, str)):
         try:
-            text = str(elem.data)
+            text = str(elem.data if isinstance(elem, WKTElement) else elem)
             # Format: POINT(longitude latitude)
             coords = text.replace("POINT", "").replace("(", "").replace(")", "").strip().split()
             if len(coords) >= 2:

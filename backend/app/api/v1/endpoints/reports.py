@@ -1,7 +1,8 @@
 import logging
+from typing import Annotated
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from geoalchemy2 import Geography, Geometry
 from geoalchemy2.elements import WKTElement
 from sqlalchemy import cast, func, select
@@ -10,11 +11,27 @@ from sqlalchemy.orm import Session
 
 from app.db.models.report import Report
 from app.db.session import get_db
+from app.schemas.association import ReportAssociationResponse
 from app.schemas.report import (
     NearbyReportItem,
     NearbyReportsResponse,
     ReportCreate,
     ReportResponse,
+)
+from app.services.association import (
+    AssociationService,
+    InvalidAssociationConfigError,
+    ReportMissingLocationError,
+    ReportNotFoundError,
+    get_association_service,
+)
+from app.services.storage import (
+    InvalidImageError,
+    StorageConfigurationError,
+    StorageUploadError,
+    SupabaseStorageService,
+    get_storage_service,
+    validate_image_file,
 )
 
 logger = logging.getLogger(__name__)
@@ -201,3 +218,179 @@ def create_report(
         latitude=payload.latitude,
         longitude=payload.longitude,
     )
+
+
+@router.post(
+    "/{report_id}/associate",
+    response_model=ReportAssociationResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Evaluate and associate a pothole report with nearby candidate matches",
+    description=(
+        "Retrieves the source report, finds nearby candidate reports within the configured "
+        "time and distance windows, computes normalized distance/time association scores, "
+        "and persists qualifying associations."
+    ),
+)
+def associate_report(
+    report_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    service: AssociationService = Depends(get_association_service),
+) -> ReportAssociationResponse:
+    """Evaluate and persist duplicate pothole associations for a report."""
+    try:
+        return service.evaluate_and_associate(db=db, report_id=report_id)
+    except ReportNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from None
+    except ReportMissingLocationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from None
+    except InvalidAssociationConfigError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Association pipeline configuration error: {exc}",
+        ) from None
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Database error occurred while evaluating report associations.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to evaluate report association due to a database error.",
+        ) from None
+    except Exception:
+        db.rollback()
+        logger.exception("Unexpected error occurred while processing report association.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while processing the request.",
+        ) from None
+
+
+@router.post(
+    "/{report_id}/images",
+    response_model=ReportResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Upload original and cropped pothole observation images to private storage",
+    description=(
+        "Validates and uploads both original and cropped pothole images to the private "
+        "Supabase Storage bucket 'pothole-images'. Scopes object paths to the report ID "
+        "and updates the report's image_url and crop_url fields with storage paths."
+    ),
+)
+async def upload_report_images(
+    report_id: uuid.UUID,
+    original_image: Annotated[UploadFile, File(description="Full original observation image (JPEG/PNG/WebP, <= 5MB)")],
+    cropped_image: Annotated[UploadFile, File(description="Cropped pothole detection image (JPEG/PNG/WebP, <= 5MB)")],
+    db: Session = Depends(get_db),
+    storage_service: SupabaseStorageService = Depends(get_storage_service),
+) -> ReportResponse:
+    """Upload observation and cropped images for an existing report."""
+    # 1. Verify report exists in database before proceeding
+    report = db.get(Report, report_id)
+    if report is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Report with id '{report_id}' was not found.",
+        )
+
+    # 2. Read file contents into memory
+    try:
+        orig_bytes = await original_image.read()
+    except Exception as exc:
+        logger.error(f"Failed to read original_image: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Failed to read original_image file.",
+        ) from None
+
+    try:
+        crop_bytes = await cropped_image.read()
+    except Exception as exc:
+        logger.error(f"Failed to read cropped_image: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Failed to read cropped_image file.",
+        ) from None
+
+    # 3. Validate image types (JPEG, PNG, WebP) and size limits (<= 5 MB) via magic bytes
+    try:
+        orig_mime, orig_ext = validate_image_file(orig_bytes, field_name="original_image")
+        crop_mime, crop_ext = validate_image_file(crop_bytes, field_name="cropped_image")
+    except InvalidImageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from None
+
+    # 4. Generate predictable, unique object paths scoped to report_id
+    orig_path = f"reports/{report_id}/original{orig_ext}"
+    crop_path = f"reports/{report_id}/cropped{crop_ext}"
+
+    # 5. Upload files to private Supabase Storage bucket with rollback tracking
+    uploaded_paths: list[str] = []
+    try:
+        storage_service.upload_file(
+            object_path=orig_path,
+            data=orig_bytes,
+            content_type=orig_mime,
+            upsert=True,
+        )
+        uploaded_paths.append(orig_path)
+
+        storage_service.upload_file(
+            object_path=crop_path,
+            data=crop_bytes,
+            content_type=crop_mime,
+            upsert=True,
+        )
+        uploaded_paths.append(crop_path)
+    except StorageConfigurationError as exc:
+        storage_service.clean_up_files(uploaded_paths)
+        logger.error(f"Storage configuration error: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Storage service is not configured properly.",
+        ) from None
+    except StorageUploadError as exc:
+        storage_service.clean_up_files(uploaded_paths)
+        logger.error(f"Storage upload error: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Failed to upload images to storage service.",
+        ) from None
+    except Exception as exc:
+        storage_service.clean_up_files(uploaded_paths)
+        logger.exception(f"Unexpected error during image upload: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while uploading images.",
+        ) from None
+
+    # 6. Update database record with storage object paths in a safe transaction
+    try:
+        report.image_url = orig_path
+        report.crop_url = crop_path
+        db.commit()
+        db.refresh(report)
+    except SQLAlchemyError:
+        db.rollback()
+        storage_service.clean_up_files(uploaded_paths)
+        logger.exception("Database error occurred while saving report image paths.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to update report with image paths due to a database error.",
+        ) from None
+    except Exception:
+        db.rollback()
+        storage_service.clean_up_files(uploaded_paths)
+        logger.exception("Unexpected error occurred while updating report image paths.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while saving image paths.",
+        ) from None
+
+    return ReportResponse.from_db_model(report)
