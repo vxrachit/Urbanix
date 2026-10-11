@@ -1,3 +1,16 @@
+from app.schemas.association import (
+    CandidateEvaluation,
+    ReportAssociationResponse,
+)
+from app.schemas.detection import (
+    BoxXYXY,
+    DetectedPothole,
+    DetectUrlRequest,
+    DetectionBoundingBox,
+    DetectionResponse,
+    DetectionSpeed,
+    DetectorHealthResponse,
+)
 from app.schemas.report import (
     NearbyReportItem,
     NearbyReportsResponse,
@@ -10,4 +23,13 @@ __all__ = [
     "ReportResponse",
     "NearbyReportItem",
     "NearbyReportsResponse",
+    "CandidateEvaluation",
+    "ReportAssociationResponse",
+    "DetectionBoundingBox",
+    "BoxXYXY",
+    "DetectedPothole",
+    "DetectionSpeed",
+    "DetectionResponse",
+    "DetectUrlRequest",
+    "DetectorHealthResponse",
 ]
