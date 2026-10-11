@@ -168,3 +168,33 @@ class ReportResponse(BaseModel):
             model_version=report.model_version,
             created_at=report.created_at,
         )
+
+
+class NearbyReportItem(BaseModel):
+    """Candidate report result with calculated distance in metres."""
+
+    id: uuid.UUID = Field(description="Unique report identifier.")
+    pothole_id: uuid.UUID | None = Field(default=None, description="Associated physical pothole ID, if linked.")
+    observed_at: datetime = Field(description="Observation timestamp.")
+    latitude: float | None = Field(default=None, description="Report latitude coordinate.")
+    longitude: float | None = Field(default=None, description="Report longitude coordinate.")
+    distance_meters: float = Field(description="Calculated distance in metres from the search point.")
+    heading_degrees: float | None = Field(default=None, description="Camera heading in degrees [0, 360].")
+    detection_confidence: float | None = Field(default=None, description="Detection confidence score [0, 1].")
+    bounding_box: dict[str, Any] | None = Field(default=None, description="Bounding box metadata.")
+    image_url: str | None = Field(default=None, description="Storage path or URL for original image.")
+    crop_url: str | None = Field(default=None, description="Storage path or URL for cropped pothole image.")
+    model_version: str | None = Field(default=None, description="Detection model version.")
+    created_at: datetime = Field(description="Record creation timestamp.")
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class NearbyReportsResponse(BaseModel):
+    """Response payload for nearby candidate search."""
+
+    count: int = Field(description="Total number of candidates matching search criteria.")
+    results: list[NearbyReportItem] = Field(
+        default_factory=list,
+        description="List of candidate reports ordered by distance ascending.",
+    )
