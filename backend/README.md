@@ -45,6 +45,7 @@ Key packages installed:
 - `psycopg[binary]>=3.1.0` — Modern PostgreSQL driver for Python.
 - `geoalchemy2>=0.14.0` — PostGIS geography and geometry spatial types.
 - `pytest` & `httpx` — Test suite and test client.
+- `Pillow>=10.0.0` — Image processing for perceptual hashing and crop validation.
 
 ---
 
@@ -442,8 +443,8 @@ Integrates with the dedicated Ultralytics Platform hosted YOLOv8s inference mode
 
 Configure in `.env`:
 ```env
-ULTRALYTICS_API_KEY=ul_7cbb4107dcda8a111992f8fd51f0691829ded76d
-ULTRALYTICS_API_URL=https://predict-6ac4f296d0c684f16582c51f-dproatj77a-em.a.run.app/predict
+ULTRALYTICS_API_KEY=your-api-key
+ULTRALYTICS_API_URL=https://your-model-url
 ULTRALYTICS_CONFIDENCE_THRESHOLD=0.25
 ULTRALYTICS_IOU_THRESHOLD=0.7
 ULTRALYTICS_IMAGE_SIZE=640
@@ -633,3 +634,58 @@ Content-Type: image/png
 - **`422 Unprocessable Entity`**: Returned if `report_id` is not a valid UUID format or form fields are missing.
 - **`500 Internal Server Error`**: Returned if a database or storage configuration error occurs. Secrets are masked.
 - **`502 Bad Gateway`**: Returned if Supabase Storage is unreachable or times out.
+
+---
+
+## 14. Visual Similarity V1 Pipeline
+
+The visual similarity pipeline provides a lightweight, modular perceptual comparison for pothole report crops stored in private Supabase Storage buckets.
+
+### Algorithm & Architecture
+
+1. **Private Storage Retrieval**:
+   - `crop_url` object paths are retrieved securely using `SupabaseStorageService.download_file()`.
+   - Credentials and signed URLs are never leaked in logs, error payloads, or API responses.
+
+2. **Perceptual Hashing (pHash)**:
+   - **Image Normalization**: The raw crop bytes are decoded via Pillow, converted to 8-bit grayscale (`L` mode), and resized to a standard $32 \times 32$ matrix using Lanczos resampling.
+   - **2D Discrete Cosine Transform (DCT)**: A separable 2D DCT-II is computed across the $32 \times 32$ normalized pixel matrix using precomputed cosine tables:
+     $$\text{DCT}(u, v) = \sum_{x=0}^{31} \sum_{y=0}^{31} f(x, y) \cos\left[\frac{(2x+1)u\pi}{64}\right] \cos\left[\frac{(2y+1)v\pi}{64}\right]$$
+   - **Low-Frequency Coefficient Extraction**: Extracts the top-left $8 \times 8$ coefficients representing dominant structural features while discarding high-frequency noise.
+   - **64-Bit Hash Construction**: Computes the median of the 63 AC coefficients (excluding the DC component at $[0, 0]$). Each bit in the 64-bit integer hash is set to `1` if the corresponding DCT coefficient exceeds the median, or `0` otherwise.
+
+3. **Hamming Distance & Normalized Similarity**:
+   - Computes bitwise XOR between two 64-bit hashes and counts differing bits ($d \in [0, 64]$).
+   - Maps distance to a normalized similarity score in $[0.0, 1.0]$:
+     $$\text{Similarity} = 1.0 - \frac{\text{HammingDistance}}{64.0}$$
+   - Exact identical images yield $1.0$; completely inverted structures yield $0.0$.
+
+### Association Pipeline Integration
+
+Visual similarity integrates into `POST /api/v1/reports/{report_id}/associate`:
+- **Heuristic Backward Compatibility**: Preserves spatial ($0.7 \times \text{distance}$) and temporal ($0.3 \times \text{time}$) scoring and the $0.75$ decision threshold. Visual similarity is an initial baseline signal and does not break existing heuristics.
+- **Conditional Computation**: Visual similarity is only computed for spatially and temporally eligible candidates when crop images exist for both reports.
+- **Database Persistence**: Qualifying associations persist the score in `associations.visual_similarity` ($[0.0, 1.0]$).
+- **Idempotency & Duplicate Prevention**: Repeated calls to the associate endpoint prevent duplicate rows and update missing visual similarity if crops become available later.
+- **Graceful Degradation**: If storage is unavailable, an image download fails, or an image is corrupt/unreadable, the service returns `None` and the association pipeline continues without failing.
+
+### Configuration
+
+Add the following environment variables to `.env`:
+
+```env
+# Visual Similarity V1
+VISUAL_SIMILARITY_THRESHOLD=0.85
+VISUAL_SIMILARITY_ENABLED=true
+```
+
+| Variable | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `VISUAL_SIMILARITY_THRESHOLD` | `float` | `0.85` | Benchmark similarity threshold for matching pothole crops. |
+| `VISUAL_SIMILARITY_ENABLED` | `bool` | `true` | Feature toggle to enable or disable visual comparison during report association. |
+
+### Limitations & Roadmap
+
+- **Viewpoint Sensitivity**: Perceptual hashing (pHash) evaluates structural frequency patterns. It is effective for detecting identical, near-identical, or slightly compressed crops.
+- **Not Viewpoint Invariant**: pHash is not invariant to drastic changes in viewing angle, camera orientation, extreme lighting differences, or wet road reflections. It should not be treated as a definitive physical pothole re-identification system across arbitrary perspectives.
+- **Future Evolution**: Future iterations will introduce deep metric learning embeddings (e.g., lightweight CNN/ViT contrastive embeddings) to enable robust viewpoint-invariant matching.

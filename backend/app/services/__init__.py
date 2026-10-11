@@ -18,11 +18,17 @@ from app.services.detector import (
 from app.services.storage import (
     InvalidImageError,
     StorageConfigurationError,
+    StorageDownloadError,
     StorageServiceError,
     StorageUploadError,
     SupabaseStorageService,
     get_storage_service,
     validate_image_file,
+)
+from app.services.visual_similarity import (
+    VisualSimilarityError,
+    VisualSimilarityService,
+    get_visual_similarity_service,
 )
 
 __all__ = [
@@ -46,5 +52,8 @@ __all__ = [
     "InvalidImageError",
     "StorageConfigurationError",
     "StorageUploadError",
+    "StorageDownloadError",
+    "VisualSimilarityService",
+    "VisualSimilarityError",
+    "get_visual_similarity_service",
 ]
-
