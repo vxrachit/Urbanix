@@ -145,18 +145,15 @@ def test_settings_url_normalization_and_masking():
         Settings.DATABASE_URL = original_db_url
 
 
-def test_db_session_lazy_initialization():
+def test_db_session_lazy_initialization(monkeypatch):
     """Ensure session module does not attempt to connect when imported without DATABASE_URL."""
     import app.db.session as session_mod
 
     # If DATABASE_URL is not set, getting engine raises RuntimeError with helpful message
-    original_url = session_mod.settings.DATABASE_URL
+    monkeypatch.setattr(Settings, "DATABASE_URL", property(lambda self: None))
+    session_mod._engine = None
+    session_mod._session_factory = None
     try:
-        session_mod.settings.__dict__["DATABASE_URL"] = None
-        # Reset cached engine
-        session_mod._engine = None
-        session_mod._session_factory = None
-
         with pytest.raises(RuntimeError) as exc_info:
             session_mod.get_engine()
         assert "DATABASE_URL is not configured" in str(exc_info.value)

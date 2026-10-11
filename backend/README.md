@@ -169,7 +169,7 @@ pytest tests/test_db_integration.py
 
 ---
 
-## 8. Running the Development Server
+## 8. Running the Development Server and Interactive Docs
 
 Start the FastAPI application locally:
 
@@ -177,6 +177,86 @@ Start the FastAPI application locally:
 uvicorn app.main:app --reload
 ```
 
-The health check endpoint is available at:
-`http://localhost:8000/health`
-(Does not require a live database connection to report healthy status).
+- **Health check**: `http://localhost:8000/health` (no database connection required).
+- **Interactive OpenAPI documentation (Swagger UI)**: `http://localhost:8000/docs`
+- **ReDoc documentation**: `http://localhost:8000/redoc`
+
+---
+
+## 9. Report Creation API (`POST /api/v1/reports`)
+
+Creates an observation report in the `reports` table.
+
+> **Note on Architecture**:
+> A report represents an individual detection observation, not necessarily a new physical pothole. Physical pothole association is handled downstream; this endpoint creates the observation record without assigning a `pothole_id` or creating physical `potholes` records.
+
+### Endpoint Details
+- **Method**: `POST`
+- **Path**: `/api/v1/reports`
+- **Content-Type**: `application/json`
+
+### Request Fields
+
+| Field | Type | Required | Description / Constraints |
+| :--- | :--- | :--- | :--- |
+| `observed_at` | string (ISO-8601) | **Yes** | Timezone-aware timestamp (e.g. `2026-10-11T12:00:00Z` or `2026-10-11T17:30:00+05:30`). Naive timestamps without an offset are rejected. |
+| `latitude` | float | Optional | WGS 84 latitude in `[-90.0, 90.0]`. Must be supplied together with `longitude`. |
+| `longitude` | float | Optional | WGS 84 longitude in `[-180.0, 180.0]`. Must be supplied together with `latitude`. |
+| `heading_degrees` | float | Optional | Camera / vehicle heading in `[0.0, 360.0]`. |
+| `detection_confidence` | float | Optional | Detector confidence score in `[0.0, 1.0]`. |
+| `bounding_box` | object | Optional | Bounding box coordinates/metadata (e.g. `{"x": 100, "y": 150, "width": 80, "height": 60}`). |
+| `image_url` | string | Optional | Storage path/URL (max 2048 chars). *File uploads are out of scope; binary images are never stored in PostgreSQL.* |
+| `crop_url` | string | Optional | Storage path/URL for cropped pothole (max 2048 chars). |
+| `model_version` | string | Optional | Detection model identifier (max 100 chars). |
+
+> ⚠️ **PostGIS Coordinate Ordering**:
+> PostGIS `geography(POINT, 4326)` stores coordinates in **longitude first, latitude second** order: `POINT(longitude latitude)`. When converting from client input, Urbanix strictly maps `(longitude, latitude)`.
+
+### Example Request
+
+```json
+{
+  "observed_at": "2026-10-11T12:00:00Z",
+  "latitude": 28.7041,
+  "longitude": 77.1025,
+  "heading_degrees": 180.5,
+  "detection_confidence": 0.92,
+  "bounding_box": {
+    "x": 100,
+    "y": 150,
+    "width": 80,
+    "height": 60
+  },
+  "image_url": "reports/2026/10/11/img_001.jpg",
+  "crop_url": "crops/2026/10/11/crop_001.jpg",
+  "model_version": "yolo-v11x-pothole-v1"
+}
+```
+
+### Example Response (`201 Created`)
+
+```json
+{
+  "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "pothole_id": null,
+  "observed_at": "2026-10-11T12:00:00Z",
+  "latitude": 28.7041,
+  "longitude": 77.1025,
+  "heading_degrees": 180.5,
+  "detection_confidence": 0.92,
+  "bounding_box": {
+    "x": 100,
+    "y": 150,
+    "width": 80,
+    "height": 60
+  },
+  "image_url": "reports/2026/10/11/img_001.jpg",
+  "crop_url": "crops/2026/10/11/crop_001.jpg",
+  "model_version": "yolo-v11x-pothole-v1",
+  "created_at": "2026-10-11T12:00:05.123456Z"
+}
+```
+
+### Error Responses
+- **`422 Unprocessable Entity`**: Returned on validation failures (e.g., naive timestamp, latitude without longitude, out-of-range values, or client-supplied extra fields like `id` or `pothole_id`).
+- **`500 Internal Server Error`**: Generic error message returned on database or server failures. Database exceptions and connection strings are masked and never exposed to the client.
