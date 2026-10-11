@@ -3,6 +3,7 @@ import logging
 from typing import Any
 import uuid
 
+from fastapi import Depends
 from geoalchemy2 import Geography
 from sqlalchemy import cast, func, select
 from sqlalchemy.orm import Session
@@ -12,6 +13,11 @@ from app.db.models.association import Association
 from app.db.models.report import Report
 from app.schemas.association import CandidateEvaluation, ReportAssociationResponse
 from app.schemas.report import extract_lon_lat
+from app.services.storage import SupabaseStorageService, get_storage_service
+from app.services.visual_similarity import (
+    VisualSimilarityService,
+    get_visual_similarity_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +57,7 @@ class AssociationService:
     Evaluates nearby candidate reports for duplicate pothole association.
     Combines normalized geographic distance and observation time difference into
     a weighted association score.
+    Optionally computes perceptual visual similarity between candidate crop images.
     """
 
     def __init__(
@@ -62,6 +69,8 @@ class AssociationService:
         time_weight: float | None = None,
         decision_threshold: float | None = None,
         classifier_version: str | None = None,
+        storage_service: SupabaseStorageService | None = None,
+        visual_similarity_service: VisualSimilarityService | None = None,
     ):
         self.max_distance_meters = (
             max_distance_meters
@@ -97,6 +106,11 @@ class AssociationService:
             classifier_version
             if classifier_version is not None
             else settings.ASSOCIATION_CLASSIFIER_VERSION
+        )
+
+        self.storage_service = storage_service or get_storage_service()
+        self.visual_similarity_service = (
+            visual_similarity_service or get_visual_similarity_service()
         )
 
         self._validate_config()
@@ -204,6 +218,7 @@ class AssociationService:
         distance_meters: float,
         time_delta_seconds: float,
         decision: str,
+        visual_similarity: float | None = None,
     ) -> tuple[Association | None, str]:
         """
         Persists a qualifying association record in canonical pair order.
@@ -223,6 +238,9 @@ class AssociationService:
         ).scalar_one_or_none()
 
         if existing:
+            if existing.visual_similarity is None and visual_similarity is not None:
+                existing.visual_similarity = round(visual_similarity, 4)
+                db.flush()
             return existing, "already_exists"
 
         assoc = Association(
@@ -230,6 +248,7 @@ class AssociationService:
             report_b_id=report_b_id,
             gps_distance_m=round(distance_meters, 2),
             time_delta_seconds=round(time_delta_seconds, 2),
+            visual_similarity=round(visual_similarity, 4) if visual_similarity is not None else None,
             decision=decision,
             classifier_version=self.classifier_version,
         )
@@ -274,6 +293,15 @@ class AssociationService:
                 time_score = self.calculate_time_score(time_delta_sec)
                 final_score = self.calculate_association_score(dist_score, time_score)
 
+                # Compute visual similarity between crop images if available
+                vis_similarity: float | None = None
+                if self.visual_similarity_service and self.storage_service:
+                    vis_similarity = self.visual_similarity_service.compare_crops_from_storage(
+                        storage_service=self.storage_service,
+                        crop_url1=source_report.crop_url,
+                        crop_url2=candidate.crop_url,
+                    )
+
                 qualifies = final_score >= self.decision_threshold
                 decision = "same" if qualifies else "different"
                 persistence_status = "not_persisted"
@@ -288,6 +316,7 @@ class AssociationService:
                         distance_meters=dist_m,
                         time_delta_seconds=time_delta_sec,
                         decision=decision,
+                        visual_similarity=vis_similarity,
                     )
                     persistence_status = status_str
                     assoc_id = assoc.id if assoc else None
@@ -299,6 +328,7 @@ class AssociationService:
                         time_delta_seconds=round(time_delta_sec, 2),
                         distance_score=round(dist_score, 4),
                         time_score=round(time_score, 4),
+                        visual_similarity=round(vis_similarity, 4) if vis_similarity is not None else None,
                         association_score=round(final_score, 4),
                         qualifies=qualifies,
                         decision=decision,
@@ -321,6 +351,12 @@ class AssociationService:
         )
 
 
-def get_association_service() -> AssociationService:
+def get_association_service(
+    storage_service: SupabaseStorageService = Depends(get_storage_service),
+    visual_similarity_service: VisualSimilarityService = Depends(get_visual_similarity_service),
+) -> AssociationService:
     """Dependency provider for AssociationService."""
-    return AssociationService()
+    return AssociationService(
+        storage_service=storage_service,
+        visual_similarity_service=visual_similarity_service,
+    )

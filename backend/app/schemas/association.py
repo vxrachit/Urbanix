@@ -23,6 +23,10 @@ class CandidateEvaluation(BaseModel):
     time_score: float = Field(
         description="Normalized linear time score [0.0, 1.0]."
     )
+    visual_similarity: float | None = Field(
+        default=None,
+        description="Visual similarity score [0.0, 1.0] from crop comparison if available.",
+    )
     association_score: float = Field(
         description="Weighted combined association score [0.0, 1.0]."
     )

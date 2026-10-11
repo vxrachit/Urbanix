@@ -221,5 +221,19 @@ class Settings:
         if not self.SUPABASE_STORAGE_BUCKET:
             raise ValueError("SUPABASE_STORAGE_BUCKET must not be empty")
 
+    # Visual Similarity V1 Configuration
+    @property
+    def VISUAL_SIMILARITY_THRESHOLD(self) -> float:
+        val = os.getenv("VISUAL_SIMILARITY_THRESHOLD", "0.85")
+        try:
+            return float(val)
+        except ValueError:
+            raise ValueError(f"Invalid float for VISUAL_SIMILARITY_THRESHOLD: {val}")
+
+    @property
+    def VISUAL_SIMILARITY_ENABLED(self) -> bool:
+        val = os.getenv("VISUAL_SIMILARITY_ENABLED", "true").lower()
+        return val in ("1", "true", "yes", "on")
+
 
 settings = Settings()

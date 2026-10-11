@@ -36,6 +36,11 @@ class StorageUploadError(StorageServiceError):
     pass
 
 
+class StorageDownloadError(StorageServiceError):
+    """Raised when downloading an object from Supabase Storage fails."""
+    pass
+
+
 # ==============================================================================
 # IMAGE VALIDATION
 # ==============================================================================
@@ -94,9 +99,21 @@ class SupabaseStorageService:
         bucket: str | None = None,
         timeout: int = 30,
     ):
-        self.supabase_url = supabase_url or settings.SUPABASE_URL
-        self.secret_key = supabase_secret_key or settings.SUPABASE_SECRET_KEY
-        self.bucket = bucket or settings.SUPABASE_STORAGE_BUCKET
+        self.supabase_url = (
+            supabase_url
+            if supabase_url is not None
+            else settings.SUPABASE_URL
+        )
+        self.secret_key = (
+            supabase_secret_key
+            if supabase_secret_key is not None
+            else settings.SUPABASE_SECRET_KEY
+        )
+        self.bucket = (
+            bucket
+            if bucket is not None
+            else settings.SUPABASE_STORAGE_BUCKET
+        )
         self.timeout = timeout
 
     def _get_headers(self, content_type: str | None = None) -> dict[str, str]:
@@ -153,6 +170,42 @@ class SupabaseStorageService:
             )
 
         return object_path
+
+    def download_file(self, object_path: str) -> bytes:
+        """
+        Retrieves raw image bytes of a private storage object from Supabase Storage.
+        Does not generate or expose signed URLs.
+        """
+        if not object_path:
+            raise StorageDownloadError("Object path cannot be empty.")
+
+        if not self.bucket:
+            raise StorageConfigurationError("SUPABASE_STORAGE_BUCKET is not configured.")
+
+        headers = self._get_headers()
+        url = f"{self.supabase_url}/storage/v1/object/{self.bucket}/{object_path}"
+
+        try:
+            response = requests.get(url, headers=headers, timeout=self.timeout)
+            if not response.ok:
+                # Also try authenticated path variant if standard path returns 400/404
+                alt_url = f"{self.supabase_url}/storage/v1/object/authenticated/{self.bucket}/{object_path}"
+                alt_response = requests.get(alt_url, headers=headers, timeout=self.timeout)
+                if alt_response.ok:
+                    return alt_response.content
+                logger.error(
+                    f"Supabase Storage download error for '{object_path}' (HTTP {response.status_code})"
+                )
+                raise StorageDownloadError(
+                    f"Failed to download object '{object_path}' (HTTP {response.status_code})."
+                )
+            return response.content
+        except requests.Timeout:
+            logger.error(f"Timeout downloading object '{object_path}' from Supabase Storage.")
+            raise StorageDownloadError("Supabase Storage download timed out.") from None
+        except requests.RequestException as exc:
+            logger.error(f"Network error downloading object '{object_path}': {exc}")
+            raise StorageDownloadError("Unable to connect to Supabase Storage.") from None
 
     def delete_file(self, object_path: str) -> bool:
         """
