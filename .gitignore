@@ -171,3 +171,5 @@ docker-compose.override.yml
 # ==========================================
 
 *.local
+prompt-api.md
+urbanix-report-api-prompt.md

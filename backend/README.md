@@ -145,7 +145,7 @@ alembic upgrade head
 
 ## 7. Running Tests
 
-Run the test suite offline without live database credentials:
+Run the full offline test suite without live database credentials:
 
 ```powershell
 pytest
@@ -157,9 +157,9 @@ Run with detailed verbose output:
 pytest -v
 ```
 
-### Optional Live Database Integration Test
+### Optional Live Database Integration Tests
 
-To optionally verify connectivity against a live Supabase instance with PostGIS enabled:
+To optionally run integration tests against a live Supabase instance with PostGIS enabled:
 
 ```powershell
 $env:DATABASE_URL="postgresql+psycopg://USER:PASSWORD@HOST:PORT/DATABASE"
@@ -167,9 +167,17 @@ $env:RUN_INTEGRATION_TESTS="1"
 pytest tests/test_db_integration.py
 ```
 
+To run the live report API smoke test:
+
+```powershell
+$env:RUN_LIVE_API_TEST="1"
+pytest tests/test_reports_api.py -k test_live_supabase_report_creation_smoke
+pytest tests/test_nearby_reports_api.py -k test_nearby_reports_live_supabase_integration
+```
+
 ---
 
-## 8. Running the Development Server
+## 8. Running the Development Server and Interactive Docs
 
 Start the FastAPI application locally:
 
@@ -177,6 +185,162 @@ Start the FastAPI application locally:
 uvicorn app.main:app --reload
 ```
 
-The health check endpoint is available at:
-`http://localhost:8000/health`
-(Does not require a live database connection to report healthy status).
+- **Health check**: `http://localhost:8000/health` (no database connection required).
+- **Interactive OpenAPI documentation (Swagger UI)**: `http://localhost:8000/docs`
+- **ReDoc documentation**: `http://localhost:8000/redoc`
+
+---
+
+## 9. Report Creation API (`POST /api/v1/reports`)
+
+Creates an observation report in the `reports` table.
+
+> **Note on Architecture**:
+> A report represents an individual detection observation, not necessarily a new physical pothole. Physical pothole association is handled downstream; this endpoint creates the observation record without assigning a `pothole_id` or creating physical `potholes` records.
+
+### Endpoint Details
+- **Method**: `POST`
+- **Path**: `/api/v1/reports`
+- **Content-Type**: `application/json`
+
+### Request Fields
+
+| Field | Type | Required | Description / Constraints |
+| :--- | :--- | :--- | :--- |
+| `observed_at` | string (ISO-8601) | **Yes** | Timezone-aware timestamp (e.g. `2026-10-11T12:00:00Z` or `2026-10-11T17:30:00+05:30`). Naive timestamps without an offset are rejected. |
+| `latitude` | float | Optional | WGS 84 latitude in `[-90.0, 90.0]`. Must be supplied together with `longitude`. |
+| `longitude` | float | Optional | WGS 84 longitude in `[-180.0, 180.0]`. Must be supplied together with `latitude`. |
+| `heading_degrees` | float | Optional | Camera / vehicle heading in `[0.0, 360.0]`. |
+| `detection_confidence` | float | Optional | Detector confidence score in `[0.0, 1.0]`. |
+| `bounding_box` | object | Optional | Bounding box coordinates/metadata (e.g. `{"x": 100, "y": 150, "width": 80, "height": 60}`). |
+| `image_url` | string | Optional | Storage path/URL (max 2048 chars). *File uploads are out of scope; binary images are never stored in PostgreSQL.* |
+| `crop_url` | string | Optional | Storage path/URL for cropped pothole (max 2048 chars). |
+| `model_version` | string | Optional | Detection model identifier (max 100 chars). |
+
+> ⚠️ **PostGIS Coordinate Ordering**:
+> PostGIS `geography(POINT, 4326)` stores coordinates in **longitude first, latitude second** order: `POINT(longitude latitude)`. When converting from client input, Urbanix strictly maps `(longitude, latitude)`.
+
+### Example Request
+
+```json
+{
+  "observed_at": "2026-10-11T12:00:00Z",
+  "latitude": 28.7041,
+  "longitude": 77.1025,
+  "heading_degrees": 180.5,
+  "detection_confidence": 0.92,
+  "bounding_box": {
+    "x": 100,
+    "y": 150,
+    "width": 80,
+    "height": 60
+  },
+  "image_url": "reports/2026/10/11/img_001.jpg",
+  "crop_url": "crops/2026/10/11/crop_001.jpg",
+  "model_version": "yolo-v11x-pothole-v1"
+}
+```
+
+### Example Response (`201 Created`)
+
+```json
+{
+  "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "pothole_id": null,
+  "observed_at": "2026-10-11T12:00:00Z",
+  "latitude": 28.7041,
+  "longitude": 77.1025,
+  "heading_degrees": 180.5,
+  "detection_confidence": 0.92,
+  "bounding_box": {
+    "x": 100,
+    "y": 150,
+    "width": 80,
+    "height": 60
+  },
+  "image_url": "reports/2026/10/11/img_001.jpg",
+  "crop_url": "crops/2026/10/11/crop_001.jpg",
+  "model_version": "yolo-v11x-pothole-v1",
+  "created_at": "2026-10-11T12:00:05.123456Z"
+}
+```
+
+### Error Responses
+- **`422 Unprocessable Entity`**: Returned on validation failures (e.g., naive timestamp, latitude without longitude, out-of-range values, or client-supplied extra fields like `id` or `pothole_id`).
+- **`500 Internal Server Error`**: Generic error message returned on database or server failures. Database exceptions and connection strings are masked and never exposed to the client.
+
+---
+
+## 10. Nearby Report Candidate Search API (`GET /api/v1/reports/nearby`)
+
+Searches for existing pothole observation reports within a specified geographic radius (in metres) of given GPS coordinates.
+
+> **Note on Candidate Generation**:
+> This endpoint generates candidate matches for future duplicate association. It does not automatically classify reports as duplicates or create/merge physical pothole entities.
+
+### Endpoint Details
+- **Method**: `GET`
+- **Path**: `/api/v1/reports/nearby`
+- **Response Format**: `application/json`
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Constraints / Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `latitude` | float | **Yes** | - | Center point latitude in `[-90.0, 90.0]`. |
+| `longitude` | float | **Yes** | - | Center point longitude in `[-180.0, 180.0]`. |
+| `radius_meters` | float | No | `50.0` | Search radius in metres (`gt=0`, `le=5000.0`). |
+| `exclude_report_id` | UUID | No | `null` | Optional report ID to exclude from candidate results (e.g., the current report being compared). |
+| `limit` | integer | No | `20` | Maximum candidate results to return (`gt=0`, `le=100`). |
+
+### Spatial Search Implementation
+- Point construction: **longitude first, latitude second** in PostGIS with SRID 4326 (`ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)`).
+- Filter: Uses PostGIS `ST_DWithin` on the `geography` type, which measures geodesic distance in metres on the WGS 84 ellipsoid and leverages the GiST spatial index `idx_reports_location`.
+- Results order: Ascending order of calculated distance (`ST_Distance`), returning the closest candidate reports first.
+- Coordinates in results: Extracted from PostGIS geography via `ST_Y` (latitude) and `ST_X` (longitude) rather than raw hexadecimal representations.
+- Distance format: Measured in metres, rounded to 2 decimal places.
+
+### Example Request
+
+```http
+GET /api/v1/reports/nearby?latitude=28.7041&longitude=77.1025&radius_meters=50&limit=20 HTTP/1.1
+Host: localhost:8000
+```
+
+### Example Response (`200 OK`)
+
+```json
+{
+  "count": 1,
+  "results": [
+    {
+      "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "pothole_id": null,
+      "observed_at": "2026-10-11T12:00:00Z",
+      "latitude": 28.7041,
+      "longitude": 77.1025,
+      "distance_meters": 0.0,
+      "heading_degrees": 180.5,
+      "detection_confidence": 0.92,
+      "bounding_box": {
+        "x": 100,
+        "y": 150,
+        "width": 80,
+        "height": 60
+      },
+      "image_url": "reports/2026/10/11/img_001.jpg",
+      "crop_url": "crops/2026/10/11/crop_001.jpg",
+      "model_version": "yolo-v11x-pothole-v1",
+      "created_at": "2026-10-11T12:00:05.123456Z"
+    }
+  ]
+}
+```
+
+When no matching reports are within the radius, the endpoint returns:
+```json
+{
+  "count": 0,
+  "results": []
+}
+```
