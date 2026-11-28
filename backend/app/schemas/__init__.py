@@ -11,6 +11,10 @@ from app.schemas.detection import (
     DetectionSpeed,
     DetectorHealthResponse,
 )
+from app.schemas.pipeline import (
+    PipelineDetectionItem,
+    PipelineProcessResponse,
+)
 from app.schemas.report import (
     NearbyReportItem,
     NearbyReportsResponse,
@@ -32,4 +36,6 @@ __all__ = [
     "DetectionResponse",
     "DetectUrlRequest",
     "DetectorHealthResponse",
+    "PipelineDetectionItem",
+    "PipelineProcessResponse",
 ]

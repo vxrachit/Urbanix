@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, Any
 import uuid
 
 from geoalchemy2 import Geography
-from sqlalchemy import DateTime, Index, String, Uuid, func
+from sqlalchemy import DateTime, ForeignKey, Index, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -35,6 +35,13 @@ class Pothole(Base):
         server_default="active",
         nullable=False,
     )
+    # Provenance tracking: points to the surviving Pothole if merged
+    merged_into_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("potholes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -55,4 +62,5 @@ class Pothole(Base):
 
     __table_args__ = (
         Index("ix_potholes_status", "status"),
+        Index("ix_potholes_merged_into_id", "merged_into_id"),
     )

@@ -67,6 +67,11 @@ class Association(Base):
         String(50),
         nullable=True,
     )
+    # Reason code or evidence summary for the association decision
+    decision_reason: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
     # Version/tag of the association classifier
     classifier_version: Mapped[str | None] = mapped_column(
         String(100),

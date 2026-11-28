@@ -25,6 +25,11 @@ from app.services.storage import (
     get_storage_service,
     validate_image_file,
 )
+from app.services.pipeline import (
+    PipelineService,
+    PipelineServiceError,
+    get_pipeline_service,
+)
 from app.services.visual_similarity import (
     VisualSimilarityError,
     VisualSimilarityService,
@@ -56,4 +61,7 @@ __all__ = [
     "VisualSimilarityService",
     "VisualSimilarityError",
     "get_visual_similarity_service",
+    "PipelineService",
+    "PipelineServiceError",
+    "get_pipeline_service",
 ]

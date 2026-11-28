@@ -1,0 +1,2547 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Urbanix — Live Pipeline Telemetry Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet">
+  <style>
+    :root {
+      --bg: #090D16;
+      --card-bg: rgba(17, 24, 39, 0.75);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --text-main: #F3F4F6;
+      --text-muted: #9CA3AF;
+      --accent-cyan: #06B6D4;
+      --accent-blue: #3B82F6;
+      --accent-emerald: #10B981;
+      --accent-amber: #F59E0B;
+      --accent-rose: #EF4444;
+      --pending: #4B5563;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(at 0% 0%, rgba(6, 182, 212, 0.12) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(59, 130, 246, 0.1) 0px, transparent 50%);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Header */
+    header {
+      border-bottom: 1px solid var(--card-border);
+      background: rgba(11, 15, 25, 0.85);
+      backdrop-filter: blur(12px);
+      padding: 1rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      color: #FFF;
+      box-shadow: 0 0 15px rgba(6, 182, 212, 0.35);
+    }
+
+    .brand-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-badge {
+      font-size: 0.75rem;
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+      background: rgba(6, 182, 212, 0.15);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(6, 182, 212, 0.3);
+      font-weight: 600;
+    }
+
+    .endpoint-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8rem;
+      padding: 0.4rem 0.8rem;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--card-border);
+      border-radius: 6px;
+      color: var(--text-muted);
+    }
+
+    .endpoint-badge span {
+      color: var(--accent-emerald);
+      font-weight: 600;
+    }
+
+    /* Main Container */
+    main {
+      flex: 1;
+      padding: 2rem;
+      max-width: 1540px;
+      margin: 0 auto;
+      width: 100%;
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 2rem;
+    }
+
+    @media (max-width: 1024px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--card-bg);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 1.5rem;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    }
+
+    .card-title {
+      font-size: 1.05rem;
+      font-weight: 600;
+      margin-bottom: 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      padding-bottom: 0.75rem;
+    }
+
+    .card-title-left {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .card-title-right {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    /* Forms */
+    .form-group {
+      margin-bottom: 1.1rem;
+    }
+
+    label {
+      display: block;
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-bottom: 0.4rem;
+    }
+
+    input[type="text"],
+    input[type="number"] {
+      width: 100%;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      padding: 0.65rem 0.85rem;
+      color: #FFF;
+      font-family: inherit;
+      font-size: 0.9rem;
+      transition: border-color 0.15s ease;
+    }
+
+    input:focus {
+      outline: none;
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.2);
+    }
+
+    .dropzone {
+      border: 2px dashed rgba(255, 255, 255, 0.15);
+      border-radius: 10px;
+      padding: 1.5rem 1rem;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      background: rgba(255, 255, 255, 0.02);
+      position: relative;
+    }
+
+    .dropzone:hover,
+    .dropzone.dragover {
+      border-color: var(--accent-cyan);
+      background: rgba(6, 182, 212, 0.05);
+    }
+
+    .dropzone input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .preview-box {
+      margin-top: 0.85rem;
+      display: none;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--card-border);
+      max-height: 120px;
+      position: relative;
+    }
+
+    .preview-box img {
+      width: 100%;
+      height: 120px;
+      object-fit: cover;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      border: none;
+      font-family: inherit;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      transition: all 0.15s ease;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+      color: #FFF;
+      box-shadow: 0 4px 14px rgba(6, 182, 212, 0.35);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      filter: brightness(1.1);
+      box-shadow: 0 6px 20px rgba(6, 182, 212, 0.45);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-muted);
+      border: 1px solid var(--card-border);
+      margin-top: 0.6rem;
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: #FFF;
+    }
+
+    .quick-preset {
+      font-size: 0.75rem;
+      color: var(--accent-cyan);
+      background: none;
+      border: none;
+      cursor: pointer;
+      text-decoration: underline;
+      margin-top: 0.25rem;
+      display: inline-block;
+    }
+
+    /* Right Telemetry Column */
+    .telemetry-column {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    /* Metrics Row */
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1rem;
+    }
+
+    @media (max-width: 768px) {
+      .metrics-row {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    .metric-card {
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 1rem;
+    }
+
+    .metric-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+
+    .metric-value {
+      font-size: 1.6rem;
+      font-weight: 700;
+      margin-top: 0.3rem;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Detection Preview Section */
+    .preview-viewport {
+      position: relative;
+      background: #05070E;
+      border-radius: 12px;
+      border: 1px solid var(--card-border);
+      min-height: 280px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.5);
+    }
+
+    .preview-empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
+      padding: 3rem 1.5rem;
+      text-align: center;
+      color: var(--text-muted);
+    }
+
+    .preview-empty-icon {
+      font-size: 2.2rem;
+      opacity: 0.6;
+    }
+
+    .preview-empty-text {
+      font-size: 0.92rem;
+      font-weight: 500;
+      color: #D1D5DB;
+    }
+
+    .preview-empty-subtext {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      max-width: 360px;
+      line-height: 1.4;
+    }
+
+    .image-stage {
+      position: relative;
+      display: none;
+      line-height: 0;
+      max-width: 100%;
+      margin: 0 auto;
+    }
+
+    .image-stage img {
+      display: block;
+      max-width: 100%;
+      max-height: 540px;
+      width: auto;
+      height: auto;
+      border-radius: 4px;
+      user-select: none;
+      -webkit-user-drag: none;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    }
+
+    .image-stage canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .preview-notice {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      right: 12px;
+      padding: 0.65rem 1rem;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      display: none;
+      backdrop-filter: blur(10px);
+      z-index: 10;
+      font-weight: 500;
+      transition: all 0.2s ease;
+    }
+
+    .preview-notice.info {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(6, 182, 212, 0.18);
+      border: 1px solid rgba(6, 182, 212, 0.4);
+      color: #A5F3FC;
+    }
+
+    .preview-notice.success {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(16, 185, 129, 0.18);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: #A7F3D0;
+    }
+
+    .preview-notice.warn {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(245, 158, 11, 0.18);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      color: #FDE68A;
+    }
+
+    .preview-notice.error {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(239, 68, 68, 0.2);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #FECACA;
+    }
+
+    .status-badge {
+      font-size: 0.72rem;
+      font-family: 'JetBrains Mono', monospace;
+      padding: 0.25rem 0.6rem;
+      border-radius: 4px;
+      text-transform: uppercase;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-muted);
+      border: 1px solid var(--card-border);
+    }
+
+    .status-badge.ready {
+      background: rgba(6, 182, 212, 0.15);
+      color: var(--accent-cyan);
+      border-color: rgba(6, 182, 212, 0.3);
+    }
+
+    .status-badge.running {
+      background: rgba(245, 158, 11, 0.15);
+      color: var(--accent-amber);
+      border-color: rgba(245, 158, 11, 0.3);
+      animation: pulse 1.5s infinite;
+    }
+
+    .status-badge.detected {
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--accent-emerald);
+      border-color: rgba(16, 185, 129, 0.3);
+    }
+
+    .status-badge.none {
+      background: rgba(156, 163, 175, 0.15);
+      color: #D1D5DB;
+      border-color: rgba(156, 163, 175, 0.3);
+    }
+
+    .status-badge.failed {
+      background: rgba(239, 68, 68, 0.15);
+      color: var(--accent-rose);
+      border-color: rgba(239, 68, 68, 0.3);
+    }
+
+    .meta-badge {
+      font-size: 0.72rem;
+      font-family: 'JetBrains Mono', monospace;
+      padding: 0.25rem 0.55rem;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-muted);
+      border: 1px solid var(--card-border);
+    }
+
+    /* Detection Legend / Chips */
+    .legend-section {
+      margin-top: 1rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.05);
+      padding-top: 0.85rem;
+    }
+
+    .legend-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 0.65rem;
+    }
+
+    .legend-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 0.6rem;
+    }
+
+    .legend-chip {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 0.55rem 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      font-size: 0.82rem;
+      transition: background 0.15s ease;
+    }
+
+    .legend-chip:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .legend-color-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      flex-shrink: 0;
+      box-shadow: 0 0 6px currentColor;
+    }
+
+    .legend-info {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .legend-title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .legend-title {
+      font-weight: 600;
+      color: #FFF;
+      font-size: 0.82rem;
+    }
+
+    .legend-conf {
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 600;
+      font-size: 0.78rem;
+    }
+
+    .legend-coords {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .legend-empty {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      font-style: italic;
+      padding: 0.35rem 0;
+    }
+
+    /* Pipeline Stages Stepper */
+    .stages-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+
+    .stage-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.75rem 1rem;
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      transition: all 0.2s ease;
+    }
+
+    .stage-left {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .stage-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--pending);
+      box-shadow: none;
+      transition: all 0.2s ease;
+    }
+
+    .stage-name {
+      font-size: 0.88rem;
+      font-weight: 500;
+    }
+
+    .stage-status {
+      font-size: 0.75rem;
+      font-family: 'JetBrains Mono', monospace;
+      padding: 0.25rem 0.6rem;
+      border-radius: 4px;
+      text-transform: uppercase;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-muted);
+    }
+
+    /* Active / Completed / Failed States */
+    .stage-item.active {
+      border-color: rgba(6, 182, 212, 0.4);
+      background: rgba(6, 182, 212, 0.05);
+    }
+
+    .stage-item.active .stage-dot {
+      background: var(--accent-cyan);
+      box-shadow: 0 0 10px var(--accent-cyan);
+      animation: pulse 1.5s infinite;
+    }
+
+    .stage-item.active .stage-status {
+      background: rgba(6, 182, 212, 0.2);
+      color: var(--accent-cyan);
+    }
+
+    .stage-item.completed {
+      border-color: rgba(16, 185, 129, 0.3);
+      background: rgba(16, 185, 129, 0.03);
+    }
+
+    .stage-item.completed .stage-dot {
+      background: var(--accent-emerald);
+      box-shadow: 0 0 8px var(--accent-emerald);
+    }
+
+    .stage-item.completed .stage-status {
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--accent-emerald);
+    }
+
+    .stage-item.failed {
+      border-color: rgba(239, 68, 68, 0.4);
+      background: rgba(239, 68, 68, 0.05);
+    }
+
+    .stage-item.failed .stage-dot {
+      background: var(--accent-rose);
+      box-shadow: 0 0 10px var(--accent-rose);
+    }
+
+    .stage-item.failed .stage-status {
+      background: rgba(239, 68, 68, 0.2);
+      color: var(--accent-rose);
+    }
+
+    @keyframes pulse {
+
+      0%,
+      100% {
+        opacity: 1;
+        transform: scale(1);
+      }
+
+      50% {
+        opacity: 0.6;
+        transform: scale(1.2);
+      }
+    }
+
+    /* Live Stream Log Console */
+    .console-box {
+      background: #060910;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8rem;
+      padding: 0.85rem;
+      height: 220px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+
+    .log-line {
+      display: flex;
+      gap: 0.75rem;
+      line-height: 1.4;
+      word-break: break-all;
+    }
+
+    .log-time {
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .log-stage {
+      color: var(--accent-cyan);
+      flex-shrink: 0;
+      font-weight: 600;
+    }
+
+    .log-msg {
+      color: #E5E7EB;
+    }
+
+    .log-error {
+      color: var(--accent-rose);
+      font-weight: 600;
+    }
+
+    /* Collapsible Result Section */
+    .collapsible {
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .collapsible-header {
+      padding: 0.75rem 1rem;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      user-select: none;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+
+    .collapsible-header:hover {
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .collapsible-content {
+      display: none;
+      padding: 1rem;
+      border-top: 1px solid var(--card-border);
+      background: #05070D;
+    }
+
+    .collapsible-content.open {
+      display: block;
+    }
+
+    pre {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      color: #D1D5DB;
+      overflow-x: auto;
+      max-height: 320px;
+    }
+
+    /* ===== Payload toolbar & visual summary ===== */
+    .payload-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.9rem;
+    }
+
+    .view-tabs {
+      display: inline-flex;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 3px;
+      gap: 3px;
+    }
+
+    .tab-btn,
+    .copy-btn,
+    .mini-btn {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn {
+      background: transparent;
+      color: var(--text-muted);
+      padding: 0.4rem 0.85rem;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .tab-btn:hover {
+      color: #FFF;
+    }
+
+    .tab-btn.active {
+      background: rgba(6, 182, 212, 0.18);
+      color: var(--accent-cyan);
+    }
+
+    .copy-btn {
+      background: rgba(255, 255, 255, 0.06);
+      color: #E5E7EB;
+      border: 1px solid var(--card-border);
+      padding: 0.45rem 0.9rem;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .copy-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .copy-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .copy-btn.copied {
+      color: var(--accent-emerald);
+      border-color: rgba(16, 185, 129, 0.5);
+      background: rgba(16, 185, 129, 0.12);
+    }
+
+    .mini-btn {
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-muted);
+      border: 1px solid var(--card-border);
+      padding: 0.25rem 0.6rem;
+      border-radius: 5px;
+      font-size: 0.72rem;
+    }
+
+    .mini-btn:hover {
+      color: #FFF;
+    }
+
+    .json-visual {
+      max-height: 480px;
+      overflow: auto;
+      font-size: 0.82rem;
+    }
+
+    .jv-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 0.6rem;
+      margin-bottom: 1rem;
+    }
+
+    .jv-card {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 0.65rem 0.8rem;
+    }
+
+    .jv-card.hl {
+      border-color: rgba(6, 182, 212, 0.45);
+      background: rgba(6, 182, 212, 0.07);
+      box-shadow: 0 0 12px rgba(6, 182, 212, 0.12);
+    }
+
+    .jv-card-label {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+
+    .jv-card-value {
+      margin-top: 0.25rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 1.05rem;
+      font-weight: 700;
+      word-break: break-all;
+    }
+
+    .jv-card.hl .jv-card-value {
+      color: var(--accent-cyan);
+      font-size: 1.3rem;
+    }
+
+    .jv-section {
+      margin-bottom: 0.9rem;
+    }
+
+    .jv-section-title {
+      font-weight: 600;
+      font-size: 0.85rem;
+      text-transform: capitalize;
+      margin-bottom: 0.4rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: #E5E7EB;
+    }
+
+    .jv-toolbar {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.4rem;
+      margin-bottom: 0.6rem;
+    }
+
+    .jv-row {
+      display: flex;
+      gap: 0.6rem;
+      align-items: baseline;
+      padding: 2px 0;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+    }
+
+    .jv-key {
+      color: #93C5FD;
+      flex-shrink: 0;
+    }
+
+    .jv-key::after {
+      content: ':';
+      color: var(--text-muted);
+    }
+
+    .jv-str {
+      color: #FCD34D;
+      word-break: break-all;
+    }
+
+    .jv-num {
+      color: #6EE7B7;
+    }
+
+    .jv-bool {
+      color: #C4B5FD;
+    }
+
+    .jv-null {
+      color: var(--text-muted);
+      font-style: italic;
+    }
+
+    .jv-details {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .jv-details>summary {
+      cursor: pointer;
+      color: var(--text-muted);
+      list-style: none;
+      user-select: none;
+    }
+
+    .jv-details>summary::before {
+      content: '▸ ';
+    }
+
+    .jv-details[open]>summary::before {
+      content: '▾ ';
+    }
+
+    .jv-children {
+      margin-left: 0.9rem;
+      padding-left: 0.8rem;
+      border-left: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .jv-pill {
+      display: inline-block;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+
+    .jv-pill.ok {
+      background: rgba(16, 185, 129, 0.18);
+      color: var(--accent-emerald);
+    }
+
+    .jv-pill.warn {
+      background: rgba(245, 158, 11, 0.18);
+      color: var(--accent-amber);
+    }
+
+    .jv-pill.bad {
+      background: rgba(239, 68, 68, 0.18);
+      color: var(--accent-rose);
+    }
+
+    .jv-pill.neutral {
+      background: rgba(156, 163, 175, 0.18);
+      color: #D1D5DB;
+    }
+
+    .jv-conf {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .jv-conf-bar {
+      width: 80px;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .jv-conf-fill {
+      display: block;
+      height: 100%;
+      border-radius: 3px;
+    }
+
+
+    /* Expanded pipeline visual summary */
+    .jv-summary-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin: 0.25rem 0 0.75rem;
+      color: #E5E7EB;
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+
+    .jv-cards {
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .jv-card {
+      min-width: 0;
+      padding: 0.8rem 0.9rem;
+      background: rgba(255, 255, 255, 0.035);
+    }
+
+    .jv-card.hl {
+      border-color: rgba(6, 182, 212, 0.5);
+      background: linear-gradient(145deg, rgba(6, 182, 212, 0.12), rgba(59, 130, 246, 0.06));
+    }
+
+    .jv-card.hl-success {
+      border-color: rgba(16, 185, 129, 0.48);
+      background: rgba(16, 185, 129, 0.09);
+    }
+
+    .jv-card.hl-warning {
+      border-color: rgba(245, 158, 11, 0.48);
+      background: rgba(245, 158, 11, 0.09);
+    }
+
+    .jv-card-label {
+      line-height: 1.35;
+    }
+
+    .jv-card-value {
+      font-size: 1.05rem;
+      line-height: 1.45;
+      margin-top: 0.4rem;
+    }
+
+    .jv-card.hl .jv-card-value,
+    .jv-card.hl-success .jv-card-value,
+    .jv-card.hl-warning .jv-card-value {
+      font-size: 1.18rem;
+    }
+
+    .jv-card-sub {
+      color: var(--text-muted);
+      font-size: 0.7rem;
+      margin-top: 0.35rem;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+
+    .jv-progress {
+      height: 6px;
+      margin-top: 0.5rem;
+      border-radius: 10px;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.09);
+    }
+
+    .jv-progress>span {
+      display: block;
+      height: 100%;
+      border-radius: inherit;
+    }
+
+    .jv-detection-summary {
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 0.9rem;
+      margin: 0.75rem 0;
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    .jv-detection-heading {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-bottom: 0.75rem;
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+
+    .jv-metric-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 0.55rem;
+    }
+
+    .jv-mini-metric {
+      min-width: 0;
+      padding: 0.6rem 0.7rem;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 7px;
+      background: rgba(0, 0, 0, 0.16);
+    }
+
+    .jv-mini-label {
+      color: var(--text-muted);
+      font-size: 0.66rem;
+      text-transform: uppercase;
+      letter-spacing: 0.045em;
+      margin-bottom: 0.25rem;
+    }
+
+    .jv-mini-value {
+      color: #F3F4F6;
+      font: 600 0.82rem 'JetBrains Mono', monospace;
+      overflow-wrap: anywhere;
+    }
+
+    .jv-section {
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      padding-top: 0.8rem;
+    }
+
+    .jv-section-title {
+      margin-bottom: 0.6rem;
+    }
+
+    .jv-empty-note {
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      padding: 0.65rem 0;
+    }
+
+    /* Error Alert */
+    .alert-error {
+      display: none;
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      color: #FCA5A5;
+      padding: 0.85rem 1rem;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      margin-bottom: 1rem;
+    }
+  </style>
+</head>
+
+<body>
+
+  <header>
+    <div class="brand">
+      <div class="brand-icon">U</div>
+      <div>
+        <div class="brand-title">Urbanix Live Telemetry</div>
+      </div>
+      <div class="brand-badge">Pipeline V1</div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 0.75rem;">
+      <div class="endpoint-badge">
+        <span>POST</span> /api/v1/pipeline/process-image/stream
+      </div>
+      <div id="headerAuthBadge" style="font-size: 0.75rem; padding: 0.35rem 0.65rem; border-radius: 6px; background: rgba(239, 68, 68, 0.15); color: var(--accent-rose); border: 1px solid rgba(239, 68, 68, 0.3); font-weight: 600; display: flex; align-items: center; gap: 0.4rem;">
+        <span>🔒</span> <span id="headerAuthText">No Token</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Left Column: Controls -->
+    <section class="card">
+      <h2 class="card-title">
+        <span class="card-title-left">Observation Input</span>
+      </h2>
+
+      <!-- Authentication / Bearer Token Panel -->
+      <div class="auth-panel" style="margin-bottom: 1.25rem; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 0.9rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem;">
+          <span style="font-size: 0.82rem; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 0.4rem;">
+            <span>🔑</span> Bearer Token / Auth
+          </span>
+          <span id="authStatusBadge" style="font-size: 0.7rem; padding: 0.2rem 0.45rem; border-radius: 4px; background: rgba(239, 68, 68, 0.15); color: var(--accent-rose); border: 1px solid rgba(239, 68, 68, 0.3); font-weight: 600;">Unauthenticated</span>
+        </div>
+
+        <div style="display: flex; gap: 0.4rem; margin-bottom: 0.5rem;">
+          <input type="password" id="bearerTokenInput" placeholder="Paste Supabase JWT access_token..." style="flex: 1; background: rgba(17, 24, 39, 0.8); border: 1px solid var(--card-border); border-radius: 6px; padding: 0.4rem 0.6rem; color: #fff; font-family: 'JetBrains Mono', monospace; font-size: 0.78rem;" autocomplete="off">
+          <button type="button" id="toggleTokenVisibilityBtn" title="Show/Hide Token" style="background: rgba(255,255,255,0.06); border: 1px solid var(--card-border); color: var(--text-muted); border-radius: 6px; padding: 0.4rem 0.6rem; cursor: pointer; font-size: 0.78rem;">👁️</button>
+          <button type="button" id="saveTokenBtn" style="background: var(--accent-cyan); color: #000; font-weight: 600; border: none; border-radius: 6px; padding: 0.4rem 0.7rem; cursor: pointer; font-size: 0.78rem;">Save</button>
+          <button type="button" id="clearTokenBtn" style="background: rgba(255,255,255,0.08); color: var(--text-muted); border: none; border-radius: 6px; padding: 0.4rem 0.6rem; cursor: pointer; font-size: 0.78rem;">Clear</button>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.72rem; color: var(--text-muted);">
+          <span id="authIdentityText">Persisted in browser localStorage</span>
+          <button type="button" id="toggleLoginSectionBtn" style="background: none; border: none; color: var(--accent-cyan); cursor: pointer; font-size: 0.72rem; text-decoration: underline; padding: 0;">⚡ Quick Login Form</button>
+        </div>
+
+        <!-- Inline Quick Login Section -->
+        <div id="quickLoginSection" style="display: none; margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px dashed rgba(255, 255, 255, 0.1);">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; margin-bottom: 0.4rem;">
+            <input type="email" id="loginEmailInput" placeholder="Email (admin@...)" style="background: rgba(17, 24, 39, 0.8); border: 1px solid var(--card-border); border-radius: 6px; padding: 0.35rem 0.5rem; color: #fff; font-size: 0.75rem;">
+            <input type="password" id="loginPasswordInput" placeholder="Password" style="background: rgba(17, 24, 39, 0.8); border: 1px solid var(--card-border); border-radius: 6px; padding: 0.35rem 0.5rem; color: #fff; font-size: 0.75rem;">
+          </div>
+          <div style="display: flex; gap: 0.4rem;">
+            <button type="button" id="loginAdminBtn" style="flex: 1; background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue)); color: #fff; font-weight: 600; border: none; border-radius: 6px; padding: 0.38rem; cursor: pointer; font-size: 0.75rem;">Login as Admin</button>
+            <button type="button" id="loginUserBtn" style="flex: 1; background: rgba(255,255,255,0.08); color: #fff; border: 1px solid var(--card-border); border-radius: 6px; padding: 0.38rem; cursor: pointer; font-size: 0.75rem;">Login as Citizen</button>
+          </div>
+          <div id="quickLoginMsg" style="display: none; margin-top: 0.4rem; font-size: 0.72rem; padding: 0.3rem 0.5rem; border-radius: 4px;"></div>
+        </div>
+      </div>
+
+      <div id="errorAlert" class="alert-error"></div>
+
+      <form id="pipelineForm">
+        <div class="form-group">
+          <label>Road Image (JPEG / PNG / WebP &le; 5MB)</label>
+          <div class="dropzone" id="dropzone">
+            <span id="dropzoneText">📸 Click or drag image here</span>
+            <input type="file" id="imageInput" accept="image/jpeg,image/png,image/webp" required>
+          </div>
+          <div class="preview-box" id="previewBox">
+            <img id="previewImg" alt="Thumbnail Preview">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="latitudeInput">Latitude (WGS 84)</label>
+          <input type="number" step="any" id="latitudeInput" required value="28.7041">
+        </div>
+
+        <div class="form-group">
+          <label for="longitudeInput">Longitude (WGS 84)</label>
+          <input type="number" step="any" id="longitudeInput" required value="77.1025">
+          <button type="button" class="quick-preset" id="quickPresetBtn">📍 Fill Delhi Hotspot Preset</button>
+        </div>
+
+        <div class="form-group">
+          <label for="observedAtInput">Observation Timestamp (ISO-8601 UTC)</label>
+          <input type="text" id="observedAtInput" placeholder="Auto-generated UTC if blank">
+        </div>
+
+        <div class="form-group">
+          <label for="headingInput">Camera Heading (0° - 360°, Optional)</label>
+          <input type="number" step="any" id="headingInput" placeholder="e.g. 180.5">
+        </div>
+
+        <button type="submit" class="btn btn-primary" id="submitBtn">
+          <span>▶ Run Live Pipeline</span>
+        </button>
+        <button type="button" class="btn btn-secondary" id="resetBtn">
+          <span>↺ Reset</span>
+        </button>
+      </form>
+    </section>
+
+    <!-- Right Column: Live Telemetry -->
+    <section class="telemetry-column">
+      <!-- Metrics Row -->
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="metric-label">Elapsed Time</div>
+          <div class="metric-value" id="metricElapsed">0.0s</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Detections</div>
+          <div class="metric-value" id="metricDetections">0</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Reports Created</div>
+          <div class="metric-value" id="metricReports">0</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Associations</div>
+          <div class="metric-value" id="metricAssociations">0</div>
+        </div>
+      </div>
+
+      <!-- Dedicated Detection Preview Section -->
+      <div class="card" id="detectionPreviewCard">
+        <div class="card-title">
+          <div class="card-title-left">
+            <span>Detection Preview</span>
+            <span style="font-size: 0.8rem; font-weight: 400; color: var(--text-muted);">(YOLOv8s Pothole
+              Localization)</span>
+          </div>
+          <div class="card-title-right">
+            <span id="imageMetaBadge" class="meta-badge" style="display: none;">0 &times; 0 px</span>
+            <span id="previewStatusBadge" class="status-badge">Awaiting Image</span>
+          </div>
+        </div>
+
+        <div class="preview-viewport" id="previewViewport">
+          <!-- Empty State -->
+          <div class="preview-empty-state" id="previewEmptyState">
+            <div class="preview-empty-icon">🛣️</div>
+            <div class="preview-empty-text">No Road Image Selected</div>
+            <div class="preview-empty-subtext">Upload a road observation image from the input panel to preview live YOLO
+              pothole bounding boxes.</div>
+          </div>
+
+          <!-- Active Image and Overlay Canvas Stage -->
+          <div class="image-stage" id="imageStage">
+            <img id="detectionPreviewImg" alt="Road Observation Preview">
+            <canvas id="detectionCanvas"></canvas>
+          </div>
+
+          <!-- Real-Time Notification Banner -->
+          <div id="previewNotice" class="preview-notice"></div>
+        </div>
+
+        <!-- Detected Bounding Boxes Legend -->
+        <div class="legend-section">
+          <div class="legend-header">
+            <span>Detected Pothole Localizations</span>
+            <span id="legendCountBadge" class="meta-badge">0 Boxes</span>
+          </div>
+          <div class="legend-grid" id="detectionLegend">
+            <div class="legend-empty">Upload an image and run the pipeline to display localized pothole coordinates.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pipeline Stages Stepper -->
+      <div class="card">
+        <h2 class="card-title">
+          <span class="card-title-left">Live Pipeline Execution Stages</span>
+        </h2>
+        <div class="stages-grid" id="stagesContainer">
+          <div class="stage-item" id="stage-validation">
+            <div class="stage-left">
+              <div class="stage-dot"></div>
+              <span class="stage-name">1. Input & Image Validation</span>
+            </div>
+            <span class="stage-status">PENDING</span>
+          </div>
+          <div class="stage-item" id="stage-detection">
+            <div class="stage-left">
+              <div class="stage-dot"></div>
+              <span class="stage-name">2. YOLO Neural Model Inference</span>
+            </div>
+            <span class="stage-status">PENDING</span>
+          </div>
+          <div class="stage-item" id="stage-storage_original">
+            <div class="stage-left">
+              <div class="stage-dot"></div>
+              <span class="stage-name">3. Original Image Storage Upload</span>
+            </div>
+            <span class="stage-status">PENDING</span>
+          </div>
+          <div class="stage-item" id="stage-crop_generation">
+            <div class="stage-left">
+              <div class="stage-dot"></div>
+              <span class="stage-name">4. Bounding Box Crop Generation</span>
+            </div>
+            <span class="stage-status">PENDING</span>
+          </div>
+          <div class="stage-item" id="stage-crop_upload">
+            <div class="stage-left">
+              <div class="stage-dot"></div>
+              <span class="stage-name">5. Crop Image Storage Upload</span>
+            </div>
+            <span class="stage-status">PENDING</span>
+          </div>
+          <div class="stage-item" id="stage-report_creation">
+            <div class="stage-left">
+              <div class="stage-dot"></div>
+              <span class="stage-name">6. PostGIS Report Database Persistence</span>
+            </div>
+            <span class="stage-status">PENDING</span>
+          </div>
+          <div class="stage-item" id="stage-association">
+            <div class="stage-left">
+              <div class="stage-dot"></div>
+              <span class="stage-name">7. Pothole Duplicate Association & pHash</span>
+            </div>
+            <span class="stage-status">PENDING</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Stream Console -->
+      <div class="card">
+        <h2 class="card-title">
+          <span class="card-title-left">Real-Time Event Stream (NDJSON)</span>
+        </h2>
+        <div class="console-box" id="consoleBox">
+          <div class="log-line">
+            <span class="log-time">[00:00:00]</span>
+            <span class="log-stage">system</span>
+            <span class="log-msg">Ready. Select an image and click "Run Live Pipeline".</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collapsible Result Section -->
+      <div class="collapsible">
+        <div class="collapsible-header" id="collapsibleHeader">
+          <span>📦 Final Pipeline Response Payload</span>
+          <span id="collapseIcon">▼</span>
+        </div>
+        <div class="collapsible-content" id="collapsibleContent">
+          <div class="payload-toolbar">
+            <div class="view-tabs">
+              <button type="button" class="tab-btn active" id="tabRaw">{ } Raw JSON</button>
+              <button type="button" class="tab-btn" id="tabVisual">✨ Visual Summary</button>
+            </div>
+            <button type="button" class="copy-btn" id="copyJsonBtn" disabled>📋 Copy JSON</button>
+          </div>
+          <pre id="jsonOutput">No pipeline results available yet.</pre>
+          <div id="jsonVisual" class="json-visual" style="display: none;"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById('pipelineForm');
+    const imageInput = document.getElementById('imageInput');
+    const dropzone = document.getElementById('dropzone');
+    const dropzoneText = document.getElementById('dropzoneText');
+    const previewBox = document.getElementById('previewBox');
+    const previewImg = document.getElementById('previewImg');
+    const submitBtn = document.getElementById('submitBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const errorAlert = document.getElementById('errorAlert');
+    const consoleBox = document.getElementById('consoleBox');
+    const jsonOutput = document.getElementById('jsonOutput');
+    const collapsibleHeader = document.getElementById('collapsibleHeader');
+    const collapsibleContent = document.getElementById('collapsibleContent');
+    const collapseIcon = document.getElementById('collapseIcon');
+    const quickPresetBtn = document.getElementById('quickPresetBtn');
+
+    // Payload panel elements
+    const copyJsonBtn = document.getElementById('copyJsonBtn');
+    const tabRaw = document.getElementById('tabRaw');
+    const tabVisual = document.getElementById('tabVisual');
+    const jsonVisual = document.getElementById('jsonVisual');
+
+    // Metrics
+    const metricElapsed = document.getElementById('metricElapsed');
+    const metricDetections = document.getElementById('metricDetections');
+    const metricReports = document.getElementById('metricReports');
+    const metricAssociations = document.getElementById('metricAssociations');
+
+    // Detection Preview Elements
+    const previewEmptyState = document.getElementById('previewEmptyState');
+    const imageStage = document.getElementById('imageStage');
+    const detectionPreviewImg = document.getElementById('detectionPreviewImg');
+    const detectionCanvas = document.getElementById('detectionCanvas');
+    const previewNotice = document.getElementById('previewNotice');
+    const previewStatusBadge = document.getElementById('previewStatusBadge');
+    const imageMetaBadge = document.getElementById('imageMetaBadge');
+    const detectionLegend = document.getElementById('detectionLegend');
+    const legendCountBadge = document.getElementById('legendCountBadge');
+
+    let timerInterval = null;
+    let startTime = null;
+    let currentDetections = [];
+    let currentImageDimensions = null; // { width, height }
+    let lastPayload = null;
+
+    // Distinct accessible color palette for bounding box visualization
+    const BOX_PALETTE = [
+      { stroke: '#06B6D4', fill: 'rgba(6, 182, 212, 0.16)', text: '#000000', name: 'Cyan' },
+      { stroke: '#F59E0B', fill: 'rgba(245, 158, 11, 0.16)', text: '#000000', name: 'Amber' },
+      { stroke: '#10B981', fill: 'rgba(16, 185, 129, 0.16)', text: '#000000', name: 'Emerald' },
+      { stroke: '#F43F5E', fill: 'rgba(244, 63, 94, 0.16)', text: '#FFFFFF', name: 'Coral' },
+      { stroke: '#A855F7', fill: 'rgba(168, 85, 247, 0.16)', text: '#FFFFFF', name: 'Purple' },
+      { stroke: '#38BDF8', fill: 'rgba(56, 189, 248, 0.16)', text: '#000000', name: 'Sky' }
+    ];
+
+    // Presets
+    quickPresetBtn.addEventListener('click', () => {
+      document.getElementById('latitudeInput').value = "28.7041";
+      document.getElementById('longitudeInput').value = "77.1025";
+      document.getElementById('headingInput').value = "180.5";
+    });
+
+    // Drag and Drop Handling
+    ['dragenter', 'dragover'].forEach(eventName => {
+      dropzone.addEventListener(eventName, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.add('dragover');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach(eventName => {
+      dropzone.addEventListener(eventName, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.remove('dragover');
+      });
+    });
+
+    dropzone.addEventListener('drop', (e) => {
+      const dt = e.dataTransfer;
+      if (dt.files && dt.files.length > 0) {
+        imageInput.files = dt.files;
+        handleFileSelection(dt.files[0]);
+      }
+    });
+
+    imageInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (file) {
+        handleFileSelection(file);
+      }
+    });
+
+    function showNotice(message, type = 'info') {
+      previewNotice.className = `preview-notice ${type}`;
+      previewNotice.innerHTML = message;
+      previewNotice.style.display = 'flex';
+    }
+
+    function hideNotice() {
+      previewNotice.style.display = 'none';
+      previewNotice.className = 'preview-notice';
+    }
+
+    function setPreviewBadge(text, className) {
+      previewStatusBadge.textContent = text;
+      previewStatusBadge.className = `status-badge ${className}`;
+    }
+
+    function handleFileSelection(file) {
+      dropzoneText.textContent = `Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const dataUrl = event.target.result;
+
+        // Thumbnail in form
+        previewImg.src = dataUrl;
+        previewBox.style.display = 'block';
+
+        // Main preview
+        detectionPreviewImg.src = dataUrl;
+        previewEmptyState.style.display = 'none';
+        imageStage.style.display = 'inline-block';
+
+        // Reset previous detection state
+        currentDetections = [];
+        clearCanvas();
+        updateDetectionLegend([]);
+        setPreviewBadge('Image Ready', 'ready');
+        showNotice('📸 Image loaded. Click <strong>Run Live Pipeline</strong> to localize potholes.', 'info');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    detectionPreviewImg.addEventListener('load', () => {
+      const natW = detectionPreviewImg.naturalWidth;
+      const natH = detectionPreviewImg.naturalHeight;
+      currentImageDimensions = { width: natW, height: natH };
+      imageMetaBadge.textContent = `${natW} × ${natH} px`;
+      imageMetaBadge.style.display = 'inline-block';
+
+      // Re-render boxes if we already have detections
+      if (currentDetections && currentDetections.length > 0) {
+        renderBoundingBoxes();
+      } else {
+        clearCanvas();
+      }
+    });
+
+    // ResizeObserver to automatically scale canvas and maintain alignment on layout / window resize
+    const resizeObserver = new ResizeObserver(() => {
+      if (currentDetections && currentDetections.length > 0) {
+        renderBoundingBoxes();
+      } else {
+        clearCanvas();
+      }
+    });
+    resizeObserver.observe(detectionPreviewImg);
+    window.addEventListener('resize', () => {
+      if (currentDetections && currentDetections.length > 0) {
+        renderBoundingBoxes();
+      }
+    });
+
+    function clearCanvas() {
+      const displayW = detectionPreviewImg.clientWidth;
+      const displayH = detectionPreviewImg.clientHeight;
+      if (displayW > 0 && displayH > 0) {
+        detectionCanvas.width = displayW;
+        detectionCanvas.height = displayH;
+        detectionCanvas.style.width = displayW + 'px';
+        detectionCanvas.style.height = displayH + 'px';
+        const ctx = detectionCanvas.getContext('2d');
+        ctx.clearRect(0, 0, displayW, displayH);
+      }
+    }
+
+    function renderBoundingBoxes() {
+      if (!detectionPreviewImg || !detectionPreviewImg.naturalWidth || !detectionPreviewImg.naturalHeight) {
+        return;
+      }
+
+      const displayW = detectionPreviewImg.clientWidth;
+      const displayH = detectionPreviewImg.clientHeight;
+      if (displayW === 0 || displayH === 0) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      detectionCanvas.width = Math.round(displayW * dpr);
+      detectionCanvas.height = Math.round(displayH * dpr);
+      detectionCanvas.style.width = displayW + 'px';
+      detectionCanvas.style.height = displayH + 'px';
+
+      const ctx = detectionCanvas.getContext('2d');
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, displayW, displayH);
+
+      if (!currentDetections || currentDetections.length === 0) {
+        return;
+      }
+
+      // Use natural resolution for true coordinate normalization
+      const origW = currentImageDimensions?.width || detectionPreviewImg.naturalWidth;
+      const origH = currentImageDimensions?.height || detectionPreviewImg.naturalHeight;
+
+      currentDetections.forEach((det, idx) => {
+        const palette = BOX_PALETTE[idx % BOX_PALETTE.length];
+
+        // Coordinate resolution: accept both box_xyxy and bounding_box formats
+        let x1, y1, x2, y2;
+        if (det.box_xyxy && typeof det.box_xyxy.x1 === 'number') {
+          x1 = det.box_xyxy.x1;
+          y1 = det.box_xyxy.y1;
+          x2 = det.box_xyxy.x2;
+          y2 = det.box_xyxy.y2;
+        } else if (det.bounding_box && typeof det.bounding_box.x === 'number') {
+          x1 = det.bounding_box.x;
+          y1 = det.bounding_box.y;
+          x2 = det.bounding_box.x + det.bounding_box.width;
+          y2 = det.bounding_box.y + det.bounding_box.height;
+        } else {
+          return;
+        }
+
+        // Normalize coordinates to [0.0, 1.0] relative to original image size
+        const normX1 = Math.max(0, Math.min(1, x1 / origW));
+        const normY1 = Math.max(0, Math.min(1, y1 / origH));
+        const normX2 = Math.max(0, Math.min(1, x2 / origW));
+        const normY2 = Math.max(0, Math.min(1, y2 / origH));
+
+        // Scale to displayed dimensions
+        const drawX = Math.round(normX1 * displayW);
+        const drawY = Math.round(normY1 * displayH);
+        const drawW = Math.max(2, Math.round((normX2 - normX1) * displayW));
+        const drawH = Math.max(2, Math.round((normY2 - normY1) * displayH));
+
+        // 1. Draw subtle tinted interior
+        ctx.fillStyle = palette.fill;
+        ctx.fillRect(drawX, drawY, drawW, drawH);
+
+        // 2. Draw crisp bounding border
+        ctx.strokeStyle = palette.stroke;
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(drawX, drawY, drawW, drawH);
+
+        // 3. Draw corner accent marks for precision
+        const cornerSize = Math.min(10, Math.min(drawW, drawH) / 3);
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        // Top-left
+        ctx.moveTo(drawX, drawY + cornerSize); ctx.lineTo(drawX, drawY); ctx.lineTo(drawX + cornerSize, drawY);
+        // Top-right
+        ctx.moveTo(drawX + drawW - cornerSize, drawY); ctx.lineTo(drawX + drawW, drawY); ctx.lineTo(drawX + drawW, drawY + cornerSize);
+        // Bottom-left
+        ctx.moveTo(drawX, drawY + drawH - cornerSize); ctx.lineTo(drawX, drawY + drawH); ctx.lineTo(drawX + cornerSize, drawY + drawH);
+        // Bottom-right
+        ctx.moveTo(drawX + drawW - cornerSize, drawY + drawH); ctx.lineTo(drawX + drawW, drawY + drawH); ctx.lineTo(drawX + drawW, drawY + drawH - cornerSize);
+        ctx.stroke();
+
+        // 4. Label Badge: Detection index and confidence percentage
+        const detIdx = det.detection_index !== undefined ? det.detection_index : idx;
+        const confPct = typeof det.confidence === 'number' ? (det.confidence * 100).toFixed(1) : '—';
+        const label = `#${detIdx + 1} (${confPct}%)`;
+
+        ctx.font = '600 11px "JetBrains Mono", monospace';
+        const textMetrics = ctx.measureText(label);
+        const textW = textMetrics.width;
+        const badgeH = 18;
+        const badgeW = textW + 10;
+
+        let badgeX = drawX;
+        let badgeY = drawY - badgeH;
+        // If overflowing above image top, draw inside box
+        if (badgeY < 0) {
+          badgeY = drawY + 2;
+        }
+        // If overflowing right canvas edge, clamp
+        if (badgeX + badgeW > displayW) {
+          badgeX = Math.max(0, displayW - badgeW - 2);
+        }
+
+        // Draw badge background
+        ctx.fillStyle = palette.stroke;
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 3);
+        } else {
+          ctx.rect(badgeX, badgeY, badgeW, badgeH);
+        }
+        ctx.fill();
+
+        // Draw badge text
+        ctx.fillStyle = palette.text;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, badgeX + 5, badgeY + badgeH / 2);
+      });
+    }
+
+    function updateDetectionLegend(detections) {
+      detectionLegend.innerHTML = '';
+      const count = detections ? detections.length : 0;
+      legendCountBadge.textContent = `${count} ${count === 1 ? 'Box' : 'Boxes'}`;
+
+      if (!detections || detections.length === 0) {
+        detectionLegend.innerHTML = '<div class="legend-empty">No pothole candidate boxes to display.</div>';
+        return;
+      }
+
+      detections.forEach((det, idx) => {
+        const palette = BOX_PALETTE[idx % BOX_PALETTE.length];
+        const detIdx = det.detection_index !== undefined ? det.detection_index : idx;
+        const confPct = typeof det.confidence === 'number' ? (det.confidence * 100).toFixed(1) : '—';
+
+        let x = 0, y = 0, w = 0, h = 0;
+        if (det.bounding_box) {
+          x = Math.round(det.bounding_box.x);
+          y = Math.round(det.bounding_box.y);
+          w = Math.round(det.bounding_box.width);
+          h = Math.round(det.bounding_box.height);
+        } else if (det.box_xyxy) {
+          x = Math.round(det.box_xyxy.x1);
+          y = Math.round(det.box_xyxy.y1);
+          w = Math.round(det.box_xyxy.x2 - det.box_xyxy.x1);
+          h = Math.round(det.box_xyxy.y2 - det.box_xyxy.y1);
+        }
+
+        const chip = document.createElement('div');
+        chip.className = 'legend-chip';
+        chip.innerHTML = `
+          <div class="legend-color-dot" style="background: ${palette.stroke}; color: ${palette.stroke};"></div>
+          <div class="legend-info">
+            <div class="legend-title-row">
+              <span class="legend-title">Detection #${detIdx + 1}</span>
+              <span class="legend-conf" style="color: ${palette.stroke};">${confPct}%</span>
+            </div>
+            <div class="legend-coords">Index ${detIdx} &bull; [${x}, ${y}, ${w}&times;${h}px]</div>
+          </div>
+        `;
+        detectionLegend.appendChild(chip);
+      });
+    }
+
+    // Accordion Toggle
+    collapsibleHeader.addEventListener('click', () => {
+      const isOpen = collapsibleContent.classList.toggle('open');
+      collapseIcon.textContent = isOpen ? '▲' : '▼';
+    });
+
+    function logMessage(stage, message, isError = false) {
+      const now = new Date();
+      const timeStr = now.toTimeString().split(' ')[0];
+      const line = document.createElement('div');
+      line.className = 'log-line';
+      line.innerHTML = `
+        <span class="log-time">[${timeStr}]</span>
+        <span class="log-stage">${stage || 'info'}</span>
+        <span class="${isError ? 'log-error' : 'log-msg'}">${message}</span>
+      `;
+      consoleBox.appendChild(line);
+      consoleBox.scrollTop = consoleBox.scrollHeight;
+    }
+
+    function setStageStatus(stageId, statusText, className) {
+      const el = document.getElementById(`stage-${stageId}`);
+      if (!el) return;
+      el.className = `stage-item ${className}`;
+      el.querySelector('.stage-status').textContent = statusText;
+    }
+
+    function resetStages() {
+      const stages = [
+        'validation', 'detection', 'storage_original',
+        'crop_generation', 'crop_upload', 'report_creation', 'association'
+      ];
+      stages.forEach(s => setStageStatus(s, 'PENDING', ''));
+      metricDetections.textContent = '0';
+      metricReports.textContent = '0';
+      metricAssociations.textContent = '0';
+      metricElapsed.textContent = '0.0s';
+      errorAlert.style.display = 'none';
+      resetPayloadPanel();
+    }
+
+    resetBtn.addEventListener('click', () => {
+      resetStages();
+      form.reset();
+      previewBox.style.display = 'none';
+      dropzoneText.textContent = '📸 Click or drag image here';
+      if (timerInterval) clearInterval(timerInterval);
+
+      // Reset detection preview
+      currentDetections = [];
+      clearCanvas();
+      detectionPreviewImg.src = '';
+      imageStage.style.display = 'none';
+      previewEmptyState.style.display = 'flex';
+      imageMetaBadge.style.display = 'none';
+      setPreviewBadge('Awaiting Image', '');
+      hideNotice();
+      updateDetectionLegend([]);
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const file = imageInput.files[0];
+      if (!file) {
+        alert('Please choose an image file first.');
+        return;
+      }
+
+      submitBtn.disabled = true;
+      resetStages();
+      currentDetections = [];
+      clearCanvas();
+      updateDetectionLegend([]);
+      setPreviewBadge('Running Pipeline...', 'running');
+      showNotice('⚡ Pipeline running. Awaiting YOLO detection results...', 'info');
+
+      // Start elapsed timer
+      startTime = Date.now();
+      timerInterval = setInterval(() => {
+        const sec = ((Date.now() - startTime) / 1000).toFixed(1);
+        metricElapsed.textContent = `${sec}s`;
+      }, 100);
+
+      logMessage('system', `Initiating live event stream for file: ${file.name}`);
+
+      const formData = new FormData();
+      formData.append('image', file);
+      formData.append('latitude', document.getElementById('latitudeInput').value);
+      formData.append('longitude', document.getElementById('longitudeInput').value);
+
+      const observedAt = document.getElementById('observedAtInput').value.trim();
+      if (observedAt) formData.append('observed_at', observedAt);
+
+      const heading = document.getElementById('headingInput').value.trim();
+      if (heading) formData.append('heading_degrees', heading);
+
+      const token = localStorage.getItem('urbanix_token');
+      const fetchHeaders = {};
+      if (token) {
+        fetchHeaders['Authorization'] = `Bearer ${token}`;
+      }
+
+      try {
+        const response = await fetch('/api/v1/pipeline/process-image/stream', {
+          method: 'POST',
+          headers: fetchHeaders,
+          body: formData,
+        });
+
+        if (response.status === 401) {
+          throw new Error('401 Unauthorized: Please log in or paste a valid Bearer token in the Auth panel above.');
+        }
+        if (response.status === 403) {
+          throw new Error('403 Forbidden: Your account does not have permission to run this pipeline.');
+        }
+
+        if (!response.ok && !response.body) {
+          throw new Error(`HTTP error ${response.status}: ${response.statusText}`);
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop(); // Keep incomplete chunk in buffer
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            try {
+              const event = JSON.parse(trimmed);
+              handlePipelineEvent(event);
+            } catch (err) {
+              console.warn('Failed to parse NDJSON line:', trimmed, err);
+            }
+          }
+        }
+      } catch (err) {
+        logMessage('error', `Connection error: ${err.message}`, true);
+        errorAlert.textContent = `Stream Error: ${err.message}`;
+        errorAlert.style.display = 'block';
+        setPreviewBadge('Stream Error', 'failed');
+        showNotice(`⚠️ Stream error: ${err.message}`, 'error');
+      } finally {
+        submitBtn.disabled = false;
+        if (timerInterval) clearInterval(timerInterval);
+      }
+    });
+
+    // ===== Authentication & Token Management =====
+    const bearerTokenInput = document.getElementById('bearerTokenInput');
+    const saveTokenBtn = document.getElementById('saveTokenBtn');
+    const clearTokenBtn = document.getElementById('clearTokenBtn');
+    const toggleTokenVisibilityBtn = document.getElementById('toggleTokenVisibilityBtn');
+    const authStatusBadge = document.getElementById('authStatusBadge');
+    const headerAuthBadge = document.getElementById('headerAuthBadge');
+    const headerAuthText = document.getElementById('headerAuthText');
+    const authIdentityText = document.getElementById('authIdentityText');
+    const toggleLoginSectionBtn = document.getElementById('toggleLoginSectionBtn');
+    const quickLoginSection = document.getElementById('quickLoginSection');
+    const loginEmailInput = document.getElementById('loginEmailInput');
+    const loginPasswordInput = document.getElementById('loginPasswordInput');
+    const loginAdminBtn = document.getElementById('loginAdminBtn');
+    const loginUserBtn = document.getElementById('loginUserBtn');
+    const quickLoginMsg = document.getElementById('quickLoginMsg');
+
+    toggleTokenVisibilityBtn.addEventListener('click', () => {
+      bearerTokenInput.type = bearerTokenInput.type === 'password' ? 'text' : 'password';
+      toggleTokenVisibilityBtn.textContent = bearerTokenInput.type === 'password' ? '👁️' : '🔒';
+    });
+
+    toggleLoginSectionBtn.addEventListener('click', () => {
+      const isHidden = quickLoginSection.style.display === 'none';
+      quickLoginSection.style.display = isHidden ? 'block' : 'none';
+      toggleLoginSectionBtn.textContent = isHidden ? 'Hide Login Form' : '⚡ Quick Login Form';
+    });
+
+    function setAuthUI(authenticated, label, detail) {
+      if (authenticated) {
+        authStatusBadge.textContent = label || 'Authenticated';
+        authStatusBadge.style.background = 'rgba(16, 185, 129, 0.15)';
+        authStatusBadge.style.color = 'var(--accent-emerald)';
+        authStatusBadge.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+
+        headerAuthText.textContent = label || 'Authenticated';
+        headerAuthBadge.style.background = 'rgba(16, 185, 129, 0.15)';
+        headerAuthBadge.style.color = 'var(--accent-emerald)';
+        headerAuthBadge.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+
+        authIdentityText.textContent = detail ? `Logged in: ${detail}` : 'Token active in localStorage';
+        authIdentityText.style.color = 'var(--accent-emerald)';
+      } else {
+        authStatusBadge.textContent = 'Unauthenticated';
+        authStatusBadge.style.background = 'rgba(239, 68, 68, 0.15)';
+        authStatusBadge.style.color = 'var(--accent-rose)';
+        authStatusBadge.style.borderColor = 'rgba(239, 68, 68, 0.3)';
+
+        headerAuthText.textContent = 'No Token';
+        headerAuthBadge.style.background = 'rgba(239, 68, 68, 0.15)';
+        headerAuthBadge.style.color = 'var(--accent-rose)';
+        headerAuthBadge.style.borderColor = 'rgba(239, 68, 68, 0.3)';
+
+        authIdentityText.textContent = detail || 'Persisted in browser localStorage';
+        authIdentityText.style.color = 'var(--text-muted)';
+      }
+    }
+
+    async function checkTokenValidity(tok) {
+      if (!tok) {
+        setAuthUI(false);
+        return;
+      }
+      try {
+        const resp = await fetch('/api/v1/auth/me', {
+          headers: { 'Authorization': `Bearer ${tok}` }
+        });
+        if (resp.ok) {
+          const user = await resp.json();
+          const roleLabel = user.is_admin ? `Admin (${user.admin_role || 'admin'})` : 'Citizen';
+          setAuthUI(true, roleLabel, `${user.email} [${roleLabel}]`);
+        } else {
+          setAuthUI(false, 'Invalid / Expired', 'Token invalid or expired. Please re-login.');
+        }
+      } catch (e) {
+        setAuthUI(true, 'Token Present', 'Token saved locally');
+      }
+    }
+
+    saveTokenBtn.addEventListener('click', () => {
+      const val = bearerTokenInput.value.trim();
+      if (!val) {
+        alert('Please paste a Bearer token first.');
+        return;
+      }
+      localStorage.setItem('urbanix_token', val);
+      checkTokenValidity(val);
+      showNotice('🔑 Bearer token saved and activated!', 'success');
+    });
+
+    clearTokenBtn.addEventListener('click', () => {
+      localStorage.removeItem('urbanix_token');
+      bearerTokenInput.value = '';
+      setAuthUI(false);
+      showNotice('Bearer token cleared.', 'info');
+    });
+
+    async function performQuickLogin(endpoint, typeLabel) {
+      const email = loginEmailInput.value.trim();
+      const password = loginPasswordInput.value.trim();
+      if (!email || !password) {
+        quickLoginMsg.textContent = 'Please enter both email and password.';
+        quickLoginMsg.style.display = 'block';
+        quickLoginMsg.style.background = 'rgba(239, 68, 68, 0.15)';
+        quickLoginMsg.style.color = 'var(--accent-rose)';
+        return;
+      }
+
+      quickLoginMsg.textContent = `Authenticating ${typeLabel}...`;
+      quickLoginMsg.style.display = 'block';
+      quickLoginMsg.style.background = 'rgba(59, 130, 246, 0.15)';
+      quickLoginMsg.style.color = 'var(--accent-blue)';
+
+      try {
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+        const data = await resp.json();
+        if (resp.ok && data.access_token) {
+          const tok = data.access_token;
+          localStorage.setItem('urbanix_token', tok);
+          bearerTokenInput.value = tok;
+          quickLoginMsg.textContent = `Logged in successfully! Token saved.`;
+          quickLoginMsg.style.background = 'rgba(16, 185, 129, 0.15)';
+          quickLoginMsg.style.color = 'var(--accent-emerald)';
+          await checkTokenValidity(tok);
+          showNotice(`Welcome! Authenticated as ${email}`, 'success');
+        } else {
+          quickLoginMsg.textContent = data.detail || 'Login failed. Check credentials.';
+          quickLoginMsg.style.background = 'rgba(239, 68, 68, 0.15)';
+          quickLoginMsg.style.color = 'var(--accent-rose)';
+        }
+      } catch (err) {
+        quickLoginMsg.textContent = `Network error: ${err.message}`;
+        quickLoginMsg.style.background = 'rgba(239, 68, 68, 0.15)';
+        quickLoginMsg.style.color = 'var(--accent-rose)';
+      }
+    }
+
+    loginAdminBtn.addEventListener('click', () => performQuickLogin('/api/v1/admin/login', 'Admin'));
+    loginUserBtn.addEventListener('click', () => performQuickLogin('/api/v1/auth/login', 'Citizen'));
+
+    // Check URL query param ?token=... or stored token on startup
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramToken = urlParams.get('token');
+    if (paramToken) {
+      localStorage.setItem('urbanix_token', paramToken);
+    }
+    const initialToken = localStorage.getItem('urbanix_token');
+    if (initialToken) {
+      bearerTokenInput.value = initialToken;
+      checkTokenValidity(initialToken);
+    }
+
+    // ===== Payload: copy button + visual summary =====
+    const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const prettyKey = (k) => String(k).replace(/_/g, ' ');
+
+    function setPayloadView(mode) {
+      const visual = mode === 'visual';
+      jsonOutput.style.display = visual ? 'none' : 'block';
+      jsonVisual.style.display = visual ? 'block' : 'none';
+      tabRaw.classList.toggle('active', !visual);
+      tabVisual.classList.toggle('active', visual);
+    }
+
+    tabRaw.addEventListener('click', () => setPayloadView('raw'));
+    tabVisual.addEventListener('click', () => setPayloadView('visual'));
+
+    copyJsonBtn.addEventListener('click', async () => {
+      if (!lastPayload) return;
+      const text = JSON.stringify(lastPayload, null, 2);
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (err) {
+        // Fallback for non-HTTPS contexts / older browsers
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      copyJsonBtn.textContent = '✓ Copied!';
+      copyJsonBtn.classList.add('copied');
+      setTimeout(() => {
+        copyJsonBtn.textContent = '📋 Copy JSON';
+        copyJsonBtn.classList.remove('copied');
+      }, 1600);
+    });
+
+    function statusClass(v) {
+      const s = String(v).toLowerCase();
+      if (/(partial|warn|no_detections|skipped)/.test(s)) return 'warn';
+      if (/(fail|error)/.test(s)) return 'bad';
+      if (/(success|completed|ok|done)/.test(s)) return 'ok';
+      return 'neutral';
+    }
+
+    function renderScalar(v, key = '') {
+      if (v === null || v === undefined) return '<span class="jv-null">null</span>';
+      if (typeof v === 'boolean') return `<span class="jv-bool">${v}</span>`;
+      if (typeof v === 'number') {
+        if (/confidence|score|prob/i.test(key) && v >= 0 && v <= 1) {
+          const pct = (v * 100).toFixed(1);
+          const color = v >= 0.7 ? 'var(--accent-emerald)' : v >= 0.4 ? 'var(--accent-amber)' : 'var(--accent-rose)';
+          return `<span class="jv-conf"><span class="jv-num" style="color:${color}">${pct}%</span>
+            <span class="jv-conf-bar"><span class="jv-conf-fill" style="width:${pct}%;background:${color}"></span></span></span>`;
+        }
+        return `<span class="jv-num">${v}</span>`;
+      }
+      if (/^(status|state|result)$/i.test(key)) {
+        return `<span class="jv-pill ${statusClass(v)}">${esc(v)}</span>`;
+      }
+      return `<span class="jv-str">"${esc(v)}"</span>`;
+    }
+
+    function renderNode(v, key, depth) {
+      if (v !== null && typeof v === 'object') {
+        const isArr = Array.isArray(v);
+        const entries = isArr ? v.map((x, i) => [i, x]) : Object.entries(v);
+        if (!entries.length) return `<span class="jv-null">${isArr ? '[]' : '{}'}</span>`;
+        const label = isArr ? `[ ${entries.length} items ]` : `{ ${entries.length} fields }`;
+        const rows = entries.map(([k, x]) =>
+          `<div class="jv-row"><span class="jv-key">${esc(k)}</span>${renderNode(x, String(k), depth + 1)}</div>`
+        ).join('');
+        return `<details class="jv-details" ${depth < 2 ? 'open' : ''}><summary>${label}</summary><div class="jv-children">${rows}</div></details>`;
+      }
+      return renderScalar(v, key);
+    }
+
+    function getPath(obj, path) {
+      return path.split('.').reduce((value, key) => value == null ? undefined : value[key], obj);
+    }
+
+    function firstDefined(obj, paths) {
+      for (const path of paths) {
+        const value = getPath(obj, path);
+        if (value !== undefined && value !== null) return value;
+      }
+      return null;
+    }
+
+    function formatMetric(value, kind = '') {
+      if (value === null || value === undefined || value === '') return '—';
+      if (typeof value === 'number') {
+        if (kind === 'percent' || (/similarity|confidence|score/i.test(kind) && value >= 0 && value <= 1)) {
+          return `${(value * 100).toFixed(1)}%`;
+        }
+        if (kind === 'meters') return `${value.toFixed(2)} m`;
+        if (kind === 'seconds') return `${value.toLocaleString()} s`;
+        if (kind === 'degrees') return `${value.toFixed(1)}°`;
+        return Number.isInteger(value) ? String(value) : value.toFixed(4);
+      }
+      return String(value);
+    }
+
+    function metricCard(label, value, options = {}) {
+      const { highlight = false, tone = '', sub = '', progress = null } = options;
+      const cls = highlight ? (tone === 'success' ? 'hl-success' : tone === 'warning' ? 'hl-warning' : 'hl') : '';
+      const safeValue = value === null || value === undefined || value === '' ? '—' : value;
+      const progressHtml = typeof progress === 'number'
+        ? `<div class="jv-progress"><span style="width:${Math.max(0, Math.min(100, progress))}%;background:${tone === 'success' ? 'var(--accent-emerald)' : tone === 'warning' ? 'var(--accent-amber)' : 'var(--accent-cyan)'}"></span></div>`
+        : '';
+      return `<div class="jv-card ${cls}">
+        <div class="jv-card-label">${esc(label)}</div>
+        <div class="jv-card-value">${typeof safeValue === 'string' ? esc(safeValue) : renderScalar(safeValue, label)}</div>
+        ${sub ? `<div class="jv-card-sub">${esc(sub)}</div>` : ''}
+        ${progressHtml}
+      </div>`;
+    }
+
+    function miniMetric(label, value, kind = '') {
+      return `<div class="jv-mini-metric">
+        <div class="jv-mini-label">${esc(label)}</div>
+        <div class="jv-mini-value">${esc(formatMetric(value, kind))}</div>
+      </div>`;
+    }
+
+    function getAssociation(detection) {
+      return detection?.association || detection?.association_result || detection?.matching || {};
+    }
+
+    function getCandidates(association) {
+      return Array.isArray(association?.candidates) ? association.candidates : [];
+    }
+
+    function buildDetectionSummaries(result) {
+      const detections = Array.isArray(result?.results) ? result.results : [];
+      if (!detections.length) return '';
+
+      return detections.map((detection, index) => {
+        const association = getAssociation(detection);
+        const candidates = getCandidates(association);
+        const bestCandidate = candidates.find(c => c?.qualifies) || candidates[0] || {};
+        const confidence = detection?.confidence;
+        const decision = firstDefined(bestCandidate, ['decision']) ??
+          firstDefined(association, ['decision']) ?? 'Not evaluated';
+        const decisionTone = String(decision).toLowerCase() === 'same' ? 'success' :
+          String(decision).toLowerCase() === 'different' ? 'warning' : '';
+        const canonicalId = firstDefined(association, ['canonical_pothole_id', 'pothole_id']) ??
+          firstDefined(bestCandidate, ['pothole_id']);
+        const visualSimilarity = firstDefined(bestCandidate, ['visual_similarity']) ??
+          firstDefined(association, ['visual_similarity']);
+        const associationScore = firstDefined(bestCandidate, ['association_score']) ??
+          firstDefined(association, ['association_score']);
+        const distance = firstDefined(bestCandidate, ['distance_meters', 'distance']);
+        const timeDelta = firstDefined(bestCandidate, ['time_delta_seconds']);
+        const headingDelta = firstDefined(bestCandidate, ['heading_delta_degrees']);
+        const distanceScore = firstDefined(bestCandidate, ['distance_score']);
+        const timeScore = firstDefined(bestCandidate, ['time_score']);
+        const persistence = firstDefined(bestCandidate, ['persistence_status']) ??
+          firstDefined(association, ['persistence_status']);
+        const reportId = detection?.report_id || association?.source_report_id;
+        const clusterAction = association?.cluster_action;
+        const candidateCount = association?.evaluated_candidates_count ??
+          association?.candidates?.length ?? 0;
+        const qualifyingCount = association?.qualifying_candidates_count ?? 0;
+        const box = detection?.bounding_box || {};
+        const boxText = ['x', 'y', 'width', 'height'].every(k => typeof box[k] === 'number')
+          ? `${Math.round(box.x)}, ${Math.round(box.y)} · ${Math.round(box.width)} × ${Math.round(box.height)} px`
+          : 'Not supplied';
+
+        const cards = [
+          miniMetric('Detection confidence', confidence, 'confidence'),
+          miniMetric('Visual similarity', visualSimilarity, 'similarity'),
+          miniMetric('Association score', associationScore, 'score'),
+          miniMetric('Decision', decision),
+          miniMetric('Canonical pothole ID', canonicalId),
+          miniMetric('Cluster action', clusterAction),
+          miniMetric('Candidate reports evaluated', candidateCount),
+          miniMetric('Qualifying candidates', qualifyingCount),
+          miniMetric('GPS distance', distance, 'meters'),
+          miniMetric('Time difference', timeDelta, 'seconds'),
+          miniMetric('Heading difference', headingDelta, 'degrees'),
+          miniMetric('Distance score', distanceScore, 'score'),
+          miniMetric('Time score', timeScore, 'score'),
+          miniMetric('Persistence', persistence),
+          miniMetric('Report ID', reportId),
+          miniMetric('Bounding box', boxText)
+        ].join('');
+
+        const candidateRows = candidates.length ? `
+          <div class="jv-section">
+            <div class="jv-section-title">Candidate evaluation <span class="meta-badge">${candidates.length} candidate(s)</span></div>
+            ${candidates.map((candidate, candidateIndex) => `
+              <div class="jv-detection-summary">
+                <div class="jv-detection-heading">
+                  <span>Candidate ${candidateIndex + 1}</span>
+                  <span class="jv-pill ${statusClass(candidate.decision)}">${esc(candidate.decision || 'unknown')}</span>
+                </div>
+                <div class="jv-metric-grid">
+                  ${miniMetric('Candidate report ID', candidate.candidate_report_id)}
+                  ${miniMetric('Visual similarity', candidate.visual_similarity, 'similarity')}
+                  ${miniMetric('Association score', candidate.association_score, 'score')}
+                  ${miniMetric('GPS distance', candidate.distance_meters, 'meters')}
+                  ${miniMetric('Time difference', candidate.time_delta_seconds, 'seconds')}
+                  ${miniMetric('Heading difference', candidate.heading_delta_degrees, 'degrees')}
+                  ${miniMetric('Qualifies', candidate.qualifies)}
+                  ${miniMetric('Decision reason', candidate.decision_reason)}
+                  ${miniMetric('Persistence', candidate.persistence_status)}
+                  ${miniMetric('Association ID', candidate.association_id)}
+                </div>
+              </div>
+            `).join('')}
+          </div>` : '';
+
+        return `<div class="jv-detection-summary">
+          <div class="jv-detection-heading">
+            <span>Detection #${index + 1} <span class="meta-badge">Index ${detection?.detection_index ?? index}</span></span>
+            <span class="jv-pill ${decisionTone === 'success' ? 'ok' : decisionTone === 'warning' ? 'warn' : 'neutral'}">${esc(decision)}</span>
+          </div>
+          <div class="jv-metric-grid">${cards}</div>
+          ${candidateRows}
+        </div>`;
+      }).join('');
+    }
+
+    function buildVisual(res) {
+      if (res === null || typeof res !== 'object') {
+        return `<div class="jv-children">${renderNode(res, '', 0)}</div>`;
+      }
+
+      const detections = Array.isArray(res.results) ? res.results : [];
+      const errors = Array.isArray(res.errors) ? res.errors : [];
+      const associationObjects = detections.map(getAssociation);
+      const candidateList = associationObjects.flatMap(getCandidates);
+      const qualifyingCandidates = candidateList.filter(candidate => candidate?.qualifies === true);
+      const decisions = candidateList.map(candidate => String(candidate?.decision || '').toLowerCase());
+      const sameCount = decisions.filter(value => value === 'same').length;
+      const differentCount = decisions.filter(value => value === 'different').length;
+      const uncertainCount = decisions.filter(value => value === 'uncertain').length;
+      const persistedCount = candidateList.filter(candidate => candidate?.persistence_status === 'persisted').length;
+
+      const summaryCards = [
+        metricCard('Pipeline status', res.status ?? '—', {
+          highlight: true,
+          tone: statusClass(res.status) === 'ok' ? 'success' : statusClass(res.status) === 'bad' ? 'warning' : ''
+        }),
+        metricCard('Detections count', res.detections_count ?? detections.length, { highlight: true }),
+        metricCard('Reports created', res.reports_created_count ?? detections.length, { highlight: true }),
+        metricCard('Detection confidence', detections.length
+          ? detections.map(d => d?.confidence).filter(v => typeof v === 'number').map(v => `${(v * 100).toFixed(1)}%`).join(' · ')
+          : '—', { highlight: true }),
+        metricCard('Evaluated candidates', associationObjects.reduce((sum, a) => sum + (Number(a?.evaluated_candidates_count) || 0), 0)),
+        metricCard('Qualifying candidates', associationObjects.reduce((sum, a) => sum + (Number(a?.qualifying_candidates_count) || 0), 0), { highlight: true }),
+        metricCard('Same decisions', sameCount, { tone: 'success' }),
+        metricCard('Different decisions', differentCount, { tone: 'warning' }),
+        metricCard('Uncertain decisions', uncertainCount),
+        metricCard('Persisted associations', persistedCount, { tone: 'success' }),
+        metricCard('Errors', errors.length, { tone: errors.length ? 'warning' : 'success' })
+      ].join('');
+
+      const topLevelScalars = Object.entries(res).filter(([key, value]) =>
+        !['results', 'errors'].includes(key) && (value === null || typeof value !== 'object')
+      );
+      const nested = Object.entries(res).filter(([, value]) => value !== null && typeof value === 'object');
+
+      const otherCards = topLevelScalars
+        .filter(([key]) => !['status', 'detections_count', 'reports_created_count'].includes(key))
+        .map(([key, value]) => metricCard(prettyKey(key), value))
+        .join('');
+
+      const sections = nested.map(([key, value]) => {
+        if (key === 'results' || key === 'errors') return '';
+        const count = Array.isArray(value) ? `${value.length} items` : `${Object.keys(value).length} fields`;
+        return `<div class="jv-section">
+          <div class="jv-section-title">${esc(prettyKey(key))} <span class="meta-badge">${count}</span></div>
+          ${renderNode(value, key, 1)}
+        </div>`;
+      }).join('');
+
+      return `<div class="jv-toolbar">
+          <button type="button" class="mini-btn" data-jv="expand">Expand all</button>
+          <button type="button" class="mini-btn" data-jv="collapse">Collapse all</button>
+        </div>
+        <div class="jv-summary-heading"><span>Pipeline overview</span><span class="meta-badge">${detections.length} detection result(s)</span></div>
+        <div class="jv-cards">${summaryCards}</div>
+        ${otherCards ? `<div class="jv-cards">${otherCards}</div>` : ''}
+        ${detections.length ? `<div class="jv-section">
+          <div class="jv-section-title">Detection & association breakdown</div>
+          ${buildDetectionSummaries(res)}
+        </div>` : `<div class="jv-empty-note">No per-detection association details were returned in this payload.</div>`}
+        ${errors.length ? `<div class="jv-section">
+          <div class="jv-section-title">Pipeline errors <span class="jv-pill bad">${errors.length}</span></div>
+          ${renderNode(errors, 'errors', 1)}
+        </div>` : ''}
+        ${sections}`;
+    }
+
+    jsonVisual.addEventListener('click', (e) => {
+      const action = e.target.dataset ? e.target.dataset.jv : null;
+      if (!action) return;
+      jsonVisual.querySelectorAll('details').forEach(d => { d.open = (action === 'expand'); });
+    });
+
+    function setPayload(result) {
+      lastPayload = result;
+      jsonOutput.textContent = JSON.stringify(result, null, 2);
+      jsonVisual.innerHTML = buildVisual(result);
+      copyJsonBtn.disabled = false;
+    }
+
+    function resetPayloadPanel() {
+      lastPayload = null;
+      jsonOutput.textContent = 'Processing...';
+      jsonVisual.innerHTML = '';
+      copyJsonBtn.disabled = true;
+      setPayloadView('raw');
+    }
+
+    function handlePipelineEvent(event) {
+      const { type, stage, status, message, progress, data } = event;
+      const isError = type === 'error' || status === 'failed';
+      logMessage(stage, message, isError);
+
+      if (isError && stage === 'pipeline') {
+        errorAlert.textContent = message;
+        errorAlert.style.display = 'block';
+        setPreviewBadge('Pipeline Failed', 'failed');
+        showNotice(`⚠️ Pipeline failed: ${message}`, 'error');
+      }
+
+      // Map event stages to UI Stepper elements
+      if (stage && stage !== 'pipeline') {
+        if (status === 'started') {
+          setStageStatus(stage, 'RUNNING...', 'active');
+        } else if (status === 'completed') {
+          setStageStatus(stage, 'COMPLETED ✓', 'completed');
+        } else if (status === 'failed') {
+          setStageStatus(stage, 'FAILED ✗', 'failed');
+        }
+      }
+
+      // Detection stage started
+      if (stage === 'detection' && status === 'started') {
+        setPreviewBadge('Inference Running', 'running');
+        showNotice('🧠 Running YOLOv8s neural inference on image...', 'info');
+      }
+
+      // Detection stage failed
+      if (stage === 'detection' && isError) {
+        setPreviewBadge('Detection Failed', 'failed');
+        showNotice(`❌ Detection error: ${message}`, 'error');
+        currentDetections = [];
+        clearCanvas();
+        updateDetectionLegend([]);
+      }
+
+      // Detection completed event -> Draw YOLO bounding boxes immediately
+      if (stage === 'detection' && status === 'completed') {
+        const detections = data?.detections || [];
+        const count = data?.detections_count !== undefined ? data.detections_count : (progress?.detections_count || detections.length);
+
+        currentDetections = detections;
+        metricDetections.textContent = count;
+
+        if (data?.image_shape && Array.isArray(data.image_shape) && data.image_shape.length >= 2) {
+          currentImageDimensions = {
+            height: data.image_shape[0],
+            width: data.image_shape[1]
+          };
+          imageMetaBadge.textContent = `${currentImageDimensions.width} × ${currentImageDimensions.height} px`;
+          imageMetaBadge.style.display = 'inline-block';
+        }
+
+        if (count > 0) {
+          setPreviewBadge(`${count} ${count === 1 ? 'Pothole' : 'Potholes'} Found`, 'detected');
+          showNotice(`🎯 Localized <strong>${count}</strong> pothole${count === 1 ? '' : 's'} with YOLO bounding boxes.`, 'success');
+        } else {
+          setPreviewBadge('0 Potholes Detected', 'none');
+          showNotice('✓ YOLO inference complete: <strong>0 potholes detected</strong> above threshold.', 'warn');
+        }
+
+        renderBoundingBoxes();
+        updateDetectionLegend(detections);
+      }
+
+      // Update counters during per-detection execution
+      if (stage === 'report_creation' && status === 'completed') {
+        metricReports.textContent = parseInt(metricReports.textContent || 0) + 1;
+      }
+
+      if (stage === 'association' && data && data.qualifying_candidates_count !== undefined) {
+        metricAssociations.textContent = parseInt(metricAssociations.textContent || 0) + data.qualifying_candidates_count;
+      }
+
+      // Pipeline Completion & Final JSON Payload
+      if (stage === 'pipeline' && status === 'completed' && data && data.result) {
+        setPayload(data.result);
+        collapsibleContent.classList.add('open');
+        collapseIcon.textContent = '▲';
+        if (data.result.detections_count !== undefined) {
+          metricDetections.textContent = data.result.detections_count;
+        }
+        if (data.result.reports_created_count !== undefined) {
+          metricReports.textContent = data.result.reports_created_count;
+        }
+
+        // If no detections event was caught earlier (e.g. from final result)
+        if (data.result.status === 'no_detections') {
+          setPreviewBadge('0 Potholes Detected', 'none');
+          showNotice('✓ Pipeline complete: 0 potholes detected. No reports created.', 'warn');
+        } else if (data.result.status === 'success') {
+          showNotice(`✅ Pipeline finished: ${data.result.reports_created_count} report(s) created and associated.`, 'success');
+        } else if (data.result.status === 'partial_success') {
+          showNotice(`⚠️ Pipeline finished with partial success (${data.result.reports_created_count} report(s) created).`, 'warn');
+        }
+      }
+    }
+  </script>
+</body>
+
+</html>
