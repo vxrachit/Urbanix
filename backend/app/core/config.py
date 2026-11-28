@@ -11,7 +11,7 @@ load_dotenv(dotenv_path=env_path)
 
 class Settings:
     PROJECT_NAME: str = "Urbanix Backend"
-    VERSION: str = "0.1.0"
+    VERSION: str = "0.2.0"
     API_V1_STR: str = "/api/v1"
 
     @property
@@ -55,7 +55,7 @@ class Settings:
         except Exception:
             return "<masked database url>"
 
-    # Association Pipeline V1 Configuration
+    # Association Pipeline Configuration (Overhaul V2)
     @property
     def ASSOCIATION_MAX_DISTANCE_METERS(self) -> float:
         val = os.getenv("ASSOCIATION_MAX_DISTANCE_METERS", "50.0")
@@ -66,7 +66,8 @@ class Settings:
 
     @property
     def ASSOCIATION_MAX_TIME_DELTA_SECONDS(self) -> float:
-        val = os.getenv("ASSOCIATION_MAX_TIME_DELTA_SECONDS", "86400.0")  # 24 hours
+        # Default lookback window: 30 days (2,592,000s) instead of restrictive 24h
+        val = os.getenv("ASSOCIATION_MAX_TIME_DELTA_SECONDS", "2592000.0")
         try:
             return float(val)
         except ValueError:
@@ -105,8 +106,32 @@ class Settings:
             raise ValueError(f"Invalid float for ASSOCIATION_DECISION_THRESHOLD: {val}")
 
     @property
+    def ASSOCIATION_SAME_THRESHOLD(self) -> float:
+        val = os.getenv("ASSOCIATION_SAME_THRESHOLD", "0.75")
+        try:
+            return float(val)
+        except ValueError:
+            raise ValueError(f"Invalid float for ASSOCIATION_SAME_THRESHOLD: {val}")
+
+    @property
+    def ASSOCIATION_DIFFERENT_THRESHOLD(self) -> float:
+        val = os.getenv("ASSOCIATION_DIFFERENT_THRESHOLD", "0.40")
+        try:
+            return float(val)
+        except ValueError:
+            raise ValueError(f"Invalid float for ASSOCIATION_DIFFERENT_THRESHOLD: {val}")
+
+    @property
+    def ASSOCIATION_CLUSTER_MERGE_MAX_DISTANCE(self) -> float:
+        val = os.getenv("ASSOCIATION_CLUSTER_MERGE_MAX_DISTANCE", "20.0")
+        try:
+            return float(val)
+        except ValueError:
+            raise ValueError(f"Invalid float for ASSOCIATION_CLUSTER_MERGE_MAX_DISTANCE: {val}")
+
+    @property
     def ASSOCIATION_CLASSIFIER_VERSION(self) -> str:
-        return os.getenv("ASSOCIATION_CLASSIFIER_VERSION", "v1-heuristic")
+        return os.getenv("ASSOCIATION_CLASSIFIER_VERSION", "v2-multi-evidence")
 
     def validate_association_config(self) -> None:
         """Validate association pipeline configuration parameters."""
@@ -233,6 +258,29 @@ class Settings:
     @property
     def VISUAL_SIMILARITY_ENABLED(self) -> bool:
         val = os.getenv("VISUAL_SIMILARITY_ENABLED", "true").lower()
+        return val in ("1", "true", "yes", "on")
+
+    # Supabase Auth & JWT Configuration
+    @property
+    def SUPABASE_ANON_KEY(self) -> str | None:
+        return os.getenv("SUPABASE_ANON_KEY") or os.getenv("SUPABASE_KEY")
+
+    @property
+    def SUPABASE_JWT_SECRET(self) -> str | None:
+        # Supabase JWT Secret from Supabase Dashboard > Settings > API > JWT Secret
+        return os.getenv("SUPABASE_JWT_SECRET") or os.getenv("JWT_SECRET") or os.getenv("SUPABASE_SECRET_KEY")
+
+    @property
+    def SUPABASE_JWT_ALGORITHM(self) -> str:
+        return os.getenv("SUPABASE_JWT_ALGORITHM", "HS256")
+
+    @property
+    def SUPABASE_JWT_AUDIENCE(self) -> str:
+        return os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated")
+
+    @property
+    def AUTH_REQUIRED(self) -> bool:
+        val = os.getenv("AUTH_REQUIRED", "true").lower()
         return val in ("1", "true", "yes", "on")
 
 

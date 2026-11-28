@@ -61,21 +61,32 @@ def _make_dummy_report(
     lon: float | None = 77.1025,
     observed_at: datetime | None = None,
     crop_url: str | None = "crops/test.jpg",
+    image_url: str | None = None,
 ) -> Report:
-    """Helper to instantiate a dummy Report ORM object for testing."""
+    """Helper to instantiate a dummy Report ORM object for testing.
+
+    Each call generates a unique image_url by default so that two distinct
+    reports are not treated as sibling-detections from the same parent image.
+    Pass an explicit image_url to override this behaviour (e.g. to test the
+    sibling-detection guard itself).
+    """
     loc = None
     if lat is not None and lon is not None:
         loc = WKTElement(f"POINT({lon} {lat})", srid=4326)
 
+    rid = report_id or uuid.uuid4()
+    # Unique per-report image URL prevents false sibling-detection positives
+    resolved_image_url = image_url if image_url is not None else f"reports/{rid}.jpg"
+
     return Report(
-        id=report_id or uuid.uuid4(),
+        id=rid,
         pothole_id=None,
         observed_at=observed_at or datetime.now(timezone.utc),
         location=loc,
         heading_degrees=180.0,
         detection_confidence=0.95,
         bounding_box={"x": 10, "y": 20, "w": 30, "h": 40},
-        image_url="reports/test.jpg",
+        image_url=resolved_image_url,
         crop_url=crop_url,
         model_version="yolo-v11x",
         created_at=datetime.now(timezone.utc),
@@ -362,6 +373,9 @@ def test_associate_endpoint_computes_and_persists_visual_similarity():
     mock_assoc_service.evaluate_and_associate = lambda *args, **kwargs: AssociationService.evaluate_and_associate(
         mock_assoc_service, *args, **kwargs
     )
+    mock_assoc_service.manage_canonical_potholes = lambda *args, **kwargs: AssociationService.manage_canonical_potholes(
+        mock_assoc_service, *args, **kwargs
+    )
 
     mock_db.execute.return_value.scalar_one_or_none.return_value = None
 
@@ -386,8 +400,13 @@ def test_associate_endpoint_computes_and_persists_visual_similarity():
 
         # Verify Association model added to DB session with visual_similarity
         assert mock_db.add.called
-        persisted_assoc = mock_db.add.call_args[0][0]
-        assert isinstance(persisted_assoc, Association)
+        # The two-pass flow adds Pothole (pass 2) then Association (pass 3);
+        # find the Association in the call list.
+        add_calls = [c[0][0] for c in mock_db.add.call_args_list]
+        assert any(isinstance(o, Association) for o in add_calls), (
+            f"Expected an Association among db.add calls, got: {[type(o).__name__ for o in add_calls]}"
+        )
+        persisted_assoc = next(o for o in add_calls if isinstance(o, Association))
         assert persisted_assoc.visual_similarity == 1.0
         assert mock_db.commit.called
     finally:
@@ -442,6 +461,9 @@ def test_associate_endpoint_graceful_when_crop_missing_or_storage_fails():
     mock_assoc_service.evaluate_and_associate = lambda *args, **kwargs: AssociationService.evaluate_and_associate(
         mock_assoc_service, *args, **kwargs
     )
+    mock_assoc_service.manage_canonical_potholes = lambda *args, **kwargs: AssociationService.manage_canonical_potholes(
+        mock_assoc_service, *args, **kwargs
+    )
 
     mock_db.execute.return_value.scalar_one_or_none.return_value = None
 
@@ -464,7 +486,13 @@ def test_associate_endpoint_graceful_when_crop_missing_or_storage_fails():
         assert eval_item["persistence_status"] == "persisted"
 
         # Persisted association has visual_similarity = None
-        persisted_assoc = mock_db.add.call_args[0][0]
+        # The two-pass flow adds Pothole (pass 2) then Association (pass 3);
+        # find the Association in the call list.
+        add_calls = [c[0][0] for c in mock_db.add.call_args_list]
+        assert any(isinstance(o, Association) for o in add_calls), (
+            f"Expected an Association among db.add calls, got: {[type(o).__name__ for o in add_calls]}"
+        )
+        persisted_assoc = next(o for o in add_calls if isinstance(o, Association))
         assert persisted_assoc.visual_similarity is None
     finally:
         app.dependency_overrides.clear()
@@ -528,6 +556,9 @@ def test_associate_endpoint_repeated_calls_idempotent():
         mock_assoc_service, *args, **kwargs
     )
     mock_assoc_service.evaluate_and_associate = lambda *args, **kwargs: AssociationService.evaluate_and_associate(
+        mock_assoc_service, *args, **kwargs
+    )
+    mock_assoc_service.manage_canonical_potholes = lambda *args, **kwargs: AssociationService.manage_canonical_potholes(
         mock_assoc_service, *args, **kwargs
     )
 
@@ -606,6 +637,9 @@ def test_associate_endpoint_updates_missing_visual_similarity_on_repeat():
         mock_assoc_service, *args, **kwargs
     )
     mock_assoc_service.evaluate_and_associate = lambda *args, **kwargs: AssociationService.evaluate_and_associate(
+        mock_assoc_service, *args, **kwargs
+    )
+    mock_assoc_service.manage_canonical_potholes = lambda *args, **kwargs: AssociationService.manage_canonical_potholes(
         mock_assoc_service, *args, **kwargs
     )
 

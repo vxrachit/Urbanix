@@ -42,6 +42,11 @@ def get_session_factory() -> sessionmaker[Session]:
     return _session_factory
 
 
+def SessionLocal() -> Session:
+    """Convenience callable returning a new Session instance."""
+    return get_session_factory()()
+
+
 def get_db() -> Generator[Session, None, None]:
     """
     FastAPI dependency that yields a database session and closes it after request completion.

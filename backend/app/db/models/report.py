@@ -9,6 +9,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    Integer,
     JSON,
     String,
     Uuid,
@@ -41,6 +42,23 @@ class Report(Base):
         ForeignKey("potholes.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
+    )
+    # Parent source image UUID (groups multiple detections from the exact same image frame)
+    source_image_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        nullable=True,
+        index=True,
+    )
+    # Supabase auth.users UUID of the user who submitted this report (optional for legacy/anonymous)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        nullable=True,
+        index=True,
+    )
+    # Detection index within the parent source image (0, 1, 2, ...)
+    detection_index: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
     )
     observed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -103,4 +121,5 @@ class Report(Base):
             name="check_report_detection_confidence",
         ),
         Index("ix_reports_pothole_observed", "pothole_id", "observed_at"),
+        Index("ix_reports_source_image_id", "source_image_id"),
     )

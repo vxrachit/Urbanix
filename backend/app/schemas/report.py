@@ -83,6 +83,15 @@ class ReportCreate(BaseModel):
         description="Bounding box metadata from object detector.",
         examples=[{"x": 100, "y": 150, "width": 80, "height": 60}],
     )
+    source_image_id: uuid.UUID | None = Field(
+        default=None,
+        description="Identifier of the parent source image frame containing this detection.",
+    )
+    detection_index: int | None = Field(
+        default=None,
+        ge=0,
+        description="Index of detection within the parent image (e.g. 0, 1, 2...).",
+    )
     image_url: str | None = Field(
         default=None,
         max_length=2048,
@@ -126,6 +135,14 @@ class ReportResponse(BaseModel):
         default=None,
         description="Associated physical pothole ID, null until linked by association logic.",
     )
+    source_image_id: uuid.UUID | None = Field(
+        default=None,
+        description="Identifier of the parent source image frame containing this detection.",
+    )
+    detection_index: int | None = Field(
+        default=None,
+        description="Index of detection within the parent image.",
+    )
     observed_at: datetime = Field(description="Observation timestamp.")
     latitude: float | None = Field(default=None, description="Latitude coordinate.")
     longitude: float | None = Field(default=None, description="Longitude coordinate.")
@@ -157,6 +174,8 @@ class ReportResponse(BaseModel):
         return cls(
             id=report.id,
             pothole_id=report.pothole_id,
+            source_image_id=getattr(report, "source_image_id", None),
+            detection_index=getattr(report, "detection_index", None),
             observed_at=report.observed_at,
             latitude=latitude,
             longitude=longitude,
@@ -175,6 +194,8 @@ class NearbyReportItem(BaseModel):
 
     id: uuid.UUID = Field(description="Unique report identifier.")
     pothole_id: uuid.UUID | None = Field(default=None, description="Associated physical pothole ID, if linked.")
+    source_image_id: uuid.UUID | None = Field(default=None, description="Parent source image UUID.")
+    detection_index: int | None = Field(default=None, description="Detection index within parent image.")
     observed_at: datetime = Field(description="Observation timestamp.")
     latitude: float | None = Field(default=None, description="Report latitude coordinate.")
     longitude: float | None = Field(default=None, description="Report longitude coordinate.")

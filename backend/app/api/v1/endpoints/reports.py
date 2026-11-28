@@ -9,9 +9,11 @@ from sqlalchemy import cast, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.auth import get_current_admin, get_current_user
 from app.db.models.report import Report
 from app.db.session import get_db
 from app.schemas.association import ReportAssociationResponse
+from app.schemas.auth import AuthUser
 from app.schemas.report import (
     NearbyReportItem,
     NearbyReportsResponse,
@@ -84,6 +86,7 @@ def get_nearby_reports(
         examples=[20],
     ),
     db: Session = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
 ) -> NearbyReportsResponse:
     """
     Search for nearby pothole reports within a given radius using PostGIS ST_DWithin
@@ -139,6 +142,8 @@ def get_nearby_reports(
             NearbyReportItem(
                 id=report.id,
                 pothole_id=report.pothole_id,
+                source_image_id=getattr(report, "source_image_id", None),
+                detection_index=getattr(report, "detection_index", None),
                 observed_at=report.observed_at,
                 latitude=float(lat) if lat is not None else None,
                 longitude=float(lon) if lon is not None else None,
@@ -170,6 +175,7 @@ def get_nearby_reports(
 def create_report(
     payload: ReportCreate,
     db: Session = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
 ) -> ReportResponse:
     """Create a new pothole observation record."""
     # Convert latitude and longitude to PostGIS POINT(longitude latitude) geography
@@ -183,11 +189,14 @@ def create_report(
         )
 
     report = Report(
+        user_id=current_user.id if current_user and current_user.is_authenticated else None,
         observed_at=payload.observed_at,
         location=location_wkt,
         heading_degrees=payload.heading_degrees,
         detection_confidence=payload.detection_confidence,
         bounding_box=payload.bounding_box,
+        source_image_id=payload.source_image_id,
+        detection_index=payload.detection_index,
         image_url=payload.image_url,
         crop_url=payload.crop_url,
         model_version=payload.model_version,
@@ -235,6 +244,7 @@ def associate_report(
     report_id: uuid.UUID,
     db: Session = Depends(get_db),
     service: AssociationService = Depends(get_association_service),
+    current_admin: AuthUser = Depends(get_current_admin),
 ) -> ReportAssociationResponse:
     """Evaluate and persist duplicate pothole associations for a report."""
     try:
@@ -287,6 +297,7 @@ async def upload_report_images(
     cropped_image: Annotated[UploadFile, File(description="Cropped pothole detection image (JPEG/PNG/WebP, <= 5MB)")],
     db: Session = Depends(get_db),
     storage_service: SupabaseStorageService = Depends(get_storage_service),
+    current_user: AuthUser = Depends(get_current_user),
 ) -> ReportResponse:
     """Upload observation and cropped images for an existing report."""
     # 1. Verify report exists in database before proceeding

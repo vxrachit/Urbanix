@@ -1,4 +1,7 @@
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
 
 from app.api.v1.api import api_router
 from app.core.config import settings
@@ -17,6 +20,12 @@ def health_check():
         "service": "urbanix-backend",
         "version": settings.VERSION,
     }
+
+
+@app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
+def serve_dashboard():
+    dashboard_path = Path(__file__).parent / "static" / "dashboard.html"
+    return HTMLResponse(content=dashboard_path.read_text(encoding="utf-8"))
 
 
 app.include_router(api_router, prefix=settings.API_V1_STR)

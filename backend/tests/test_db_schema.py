@@ -36,8 +36,13 @@ def test_potholes_table_schema():
     assert not table.c.updated_at.nullable
 
     # Indexes
+    # Merge provenance
+    assert "merged_into_id" in table.c
+    assert table.c.merged_into_id.nullable is True
+
     index_names = {idx.name for idx in table.indexes}
     assert "ix_potholes_status" in index_names
+    assert "ix_potholes_merged_into_id" in index_names
     assert "idx_potholes_location" in index_names
 
     spatial_idx = next(idx for idx in table.indexes if idx.name == "idx_potholes_location")
@@ -72,9 +77,16 @@ def test_reports_table_schema():
     assert "check_report_heading_degrees" in check_names
     assert "check_report_detection_confidence" in check_names
 
+    # Sibling detection stable identifiers
+    assert "source_image_id" in table.c
+    assert table.c.source_image_id.nullable is True
+    assert "detection_index" in table.c
+    assert table.c.detection_index.nullable is True
+
     # Indexes
     index_names = {idx.name for idx in table.indexes}
     assert "ix_reports_pothole_id" in index_names
+    assert "ix_reports_source_image_id" in index_names
     assert "ix_reports_observed_at" in index_names
     assert "ix_reports_pothole_observed" in index_names
     assert "idx_reports_location" in index_names

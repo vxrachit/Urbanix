@@ -13,6 +13,8 @@ from fastapi import (
     status,
 )
 
+from app.core.auth import get_current_user
+from app.schemas.auth import AuthUser
 from app.schemas.detection import (
     DetectUrlRequest,
     DetectionResponse,
@@ -71,6 +73,7 @@ async def detect_potholes_image(
         Query(ge=32, le=1280, description="Inference image dimension override"),
     ] = None,
     service: PotholeDetectorService = Depends(get_detector_service),
+    current_user: AuthUser = Depends(get_current_user),
 ) -> DetectionResponse:
     """Run YOLOv8s pothole detection on an uploaded image file."""
     if not file.filename:
@@ -148,6 +151,7 @@ async def detect_potholes_image(
 def detect_potholes_url(
     payload: DetectUrlRequest,
     service: PotholeDetectorService = Depends(get_detector_service),
+    current_user: AuthUser = Depends(get_current_user),
 ) -> DetectionResponse:
     """Run YOLOv8s pothole detection on a remote image URL."""
     try:
