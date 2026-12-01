@@ -377,31 +377,172 @@ def test_regular_admin_cannot_create_another_admin(auth_client: TestClient):
 # ==============================================================================
 
 def test_signup_endpoint_calls_supabase(auth_client: TestClient):
+    user_id = str(uuid.uuid4())
     with patch("app.services.auth.SupabaseAuthService.sign_up") as mock_sign_up:
         mock_sign_up.return_value = {
-            "id": str(uuid.uuid4()),
+            "id": user_id,
             "email": "newuser@urbanix.local",
+            "aud": "authenticated",
+            "identities": [{"id": "secret-identity"}],
+            "user_metadata": {"full_name": "New User"},
         }
         resp = auth_client.post(
             "/api/v1/auth/signup",
             json={"email": "newuser@urbanix.local", "password": "password123"},
         )
         assert resp.status_code == 201
-        assert resp.json()["status"] == "success"
+        data = resp.json()
+        assert data["status"] == "success"
+        assert data["user"]["id"] == user_id
+        assert data["user"]["email"] == "newuser@urbanix.local"
+        assert data["user"]["full_name"] == "New User"
+        assert "identities" not in data["user"]
 
 
-def test_login_endpoint_returns_token(auth_client: TestClient):
+def test_login_endpoint_returns_sanitized_user_token(auth_client: TestClient):
+    user_id = str(uuid.uuid4())
     with patch("app.services.auth.SupabaseAuthService.sign_in") as mock_sign_in:
         mock_sign_in.return_value = {
             "access_token": "fake-jwt-token",
             "token_type": "bearer",
             "expires_in": 3600,
-            "user": {"id": str(uuid.uuid4()), "email": "loginuser@urbanix.local"},
+            "refresh_token": "refresh-123",
+            "user": {
+                "id": user_id,
+                "email": "loginuser@urbanix.local",
+                "aud": "authenticated",
+                "app_metadata": {"provider": "email"},
+                "identities": [{"identity_id": "raw-identity"}],
+                "user_metadata": {"full_name": "Vikash"},
+            },
         }
         resp = auth_client.post(
             "/api/v1/auth/login",
             json={"email": "loginuser@urbanix.local", "password": "password123"},
         )
         assert resp.status_code == 200
-        assert resp.json()["access_token"] == "fake-jwt-token"
-        assert resp.json()["token_type"] == "bearer"
+        data = resp.json()
+        assert data["access_token"] == "fake-jwt-token"
+        assert data["token_type"] == "bearer"
+        assert data["user"]["id"] == user_id
+        assert data["user"]["email"] == "loginuser@urbanix.local"
+        assert data["user"]["full_name"] == "Vikash"
+        assert data["user"]["is_admin"] is False
+        # Ensure raw GoTrue fields are stripped
+        assert "identities" not in data["user"]
+        assert "app_metadata" not in data["user"]
+        assert "aud" not in data["user"]
+
+
+def test_admin_login_blocks_non_admin_and_allows_admin(auth_client: TestClient):
+    regular_id = uuid.uuid4()
+    admin_id = uuid.uuid4()
+
+    db = TestingSessionLocal()
+    db.add(
+        AdminUser(
+            user_id=admin_id,
+            email="boss@urbanix.gov",
+            role="superadmin",
+            is_active=True,
+            permissions=["manage_reports", "manage_admins"],
+        )
+    )
+    db.commit()
+    db.close()
+
+    # 1. Regular user trying admin login -> 403
+    with patch("app.services.auth.SupabaseAuthService.sign_in") as mock_sign_in:
+        mock_sign_in.return_value = {
+            "access_token": "user-token",
+            "token_type": "bearer",
+            "user": {"id": str(regular_id), "email": "citizen@urbanix.local"},
+        }
+        resp = auth_client.post(
+            "/api/v1/admin/login",
+            json={"email": "citizen@urbanix.local", "password": "password123"},
+        )
+        assert resp.status_code == 403
+
+    # 2. Active admin logging in -> 200 with sanitized AuthUser
+    with patch("app.services.auth.SupabaseAuthService.sign_in") as mock_sign_in:
+        mock_sign_in.return_value = {
+            "access_token": "admin-token",
+            "token_type": "bearer",
+            "expires_in": 3600,
+            "user": {
+                "id": str(admin_id),
+                "email": "boss@urbanix.gov",
+                "identities": [{"id": "should-be-stripped"}],
+                "user_metadata": {"full_name": "Boss Admin"},
+            },
+        }
+        resp = auth_client.post(
+            "/api/v1/admin/login",
+            json={"email": "boss@urbanix.gov", "password": "password123"},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["user"]["is_admin"] is True
+        assert data["user"]["admin_role"] == "superadmin"
+        assert data["user"]["full_name"] == "Boss Admin"
+        assert "identities" not in data["user"]
+
+
+# ==============================================================================
+# 7. USER REPORT HISTORY ENDPOINT (/api/v1/reports/me)
+# ==============================================================================
+
+def test_my_reports_requires_authentication(auth_client: TestClient):
+    resp = auth_client.get("/api/v1/reports/me")
+    assert resp.status_code == 401
+
+
+def test_my_reports_returns_only_current_users_reports(auth_client: TestClient):
+    user_a = uuid.uuid4()
+    user_b = uuid.uuid4()
+    token_a = create_test_token(user_a, "usera@urbanix.local")
+
+    # Mock DB session returning 1 report for user_a with pothole_status
+    mock_report = MagicMock()
+    mock_report.id = uuid.uuid4()
+    mock_report.user_id = user_a
+    mock_report.pothole_id = uuid.uuid4()
+    mock_report.source_image_id = None
+    mock_report.detection_index = 0
+    mock_report.observed_at = "2026-12-01T10:00:00Z"
+    mock_report.location = None
+    mock_report.heading_degrees = 90.0
+    mock_report.detection_confidence = 0.91
+    mock_report.bounding_box = {"x": 10, "y": 20, "width": 30, "height": 40}
+    mock_report.image_url = "reports/img.jpg"
+    mock_report.crop_url = "reports/crop.jpg"
+    mock_report.model_version = "urbanix-yolov8s"
+    mock_report.created_at = "2026-12-01T10:00:01Z"
+
+    mock_db = MagicMock()
+    # First execute -> count query -> scalar() == 1
+    # Second execute -> rows query -> all() == [(mock_report, 28.7041, 77.1025, "verified")]
+    count_result = MagicMock()
+    count_result.scalar.return_value = 1
+    rows_result = MagicMock()
+    rows_result.all.return_value = [(mock_report, 28.7041, 77.1025, "verified")]
+    mock_db.execute.side_effect = [count_result, rows_result]
+
+    app.dependency_overrides[get_db] = lambda: mock_db
+
+    resp = auth_client.get(
+        "/api/v1/reports/me?skip=0&limit=10",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total"] == 1
+    assert data["skip"] == 0
+    assert data["limit"] == 10
+    assert len(data["results"]) == 1
+    item = data["results"][0]
+    assert item["user_id"] == str(user_a)
+    assert item["pothole_status"] == "verified"
+    assert item["latitude"] == 28.7041
+    assert item["longitude"] == 77.1025

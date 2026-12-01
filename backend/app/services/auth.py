@@ -4,6 +4,7 @@ import logging
 from typing import Any
 import uuid
 import jwt
+from jwt import PyJWKClient
 from jwt.exceptions import ExpiredSignatureError, InvalidTokenError, PyJWTError
 import requests
 
@@ -41,12 +42,38 @@ class SupabaseAuthService:
         self.jwt_algorithm = settings.SUPABASE_JWT_ALGORITHM
         self.jwt_audience = settings.SUPABASE_JWT_AUDIENCE
         self.anon_key = settings.SUPABASE_ANON_KEY or settings.SUPABASE_SECRET_KEY
+        self._jwks_client: PyJWKClient | None = None
+
+    def _get_jwks_client(self) -> PyJWKClient | None:
+        if not self.supabase_url:
+            return None
+        if self._jwks_client is None:
+            jwks_url = f"{self.supabase_url}/auth/v1/.well-known/jwks.json"
+            self._jwks_client = PyJWKClient(jwks_url, cache_keys=True, lifespan=3600)
+        return self._jwks_client
+
+    def _decode_with_key(self, token: str, key: Any, algorithms: list[str]) -> dict[str, Any]:
+        try:
+            return jwt.decode(
+                token,
+                key,
+                algorithms=algorithms,
+                audience=self.jwt_audience,
+                options={"verify_exp": True},
+            )
+        except jwt.InvalidAudienceError:
+            return jwt.decode(
+                token,
+                key,
+                algorithms=algorithms,
+                options={"verify_aud": False, "verify_exp": True},
+            )
 
     def verify_jwt(self, token: str) -> dict[str, Any]:
         """
         Verifies a Supabase JWT token.
-        Attempts local cryptographic validation first (fast, offline, no network latency).
-        Falls back to Supabase Auth API if secret is not configured or token fails local check.
+        Supports both asymmetric ES256/RS256 (via Supabase JWKS) and symmetric HS256
+        (via SUPABASE_JWT_SECRET), with fallback to Supabase /auth/v1/user.
 
         Returns decoded payload containing at least:
         - "sub": user UUID
@@ -56,34 +83,34 @@ class SupabaseAuthService:
         if not token:
             raise AuthenticationFailedError("Bearer token is empty")
 
-        # 1. Try local verification if jwt_secret is available
-        if self.jwt_secret:
-            try:
-                # Try decoding with audience verification
-                payload = jwt.decode(
-                    token,
-                    self.jwt_secret,
-                    algorithms=[self.jwt_algorithm],
-                    audience=self.jwt_audience,
-                    options={"verify_exp": True},
-                )
-                return payload
-            except jwt.InvalidAudienceError:
-                # Some Supabase setups or test tokens omit audience or set custom audience
+        try:
+            unverified_header = jwt.get_unverified_header(token)
+            token_alg = str(unverified_header.get("alg", self.jwt_algorithm)).upper()
+        except PyJWTError:
+            token_alg = self.jwt_algorithm.upper()
+
+        # 1a. Asymmetric verification via JWKS (ES256 / RS256 used by modern Supabase projects)
+        if token_alg in ("ES256", "RS256", "ES384", "RS384") and self.supabase_url:
+            jwks_client = self._get_jwks_client()
+            if jwks_client is not None:
                 try:
-                    payload = jwt.decode(
-                        token,
-                        self.jwt_secret,
-                        algorithms=[self.jwt_algorithm],
-                        options={"verify_aud": False, "verify_exp": True},
-                    )
-                    return payload
+                    signing_key = jwks_client.get_signing_key_from_jwt(token)
+                    return self._decode_with_key(token, signing_key.key, [token_alg])
+                except ExpiredSignatureError as e:
+                    raise AuthenticationFailedError("Token has expired") from e
                 except PyJWTError as e:
-                    logger.warning("Local JWT decoding failed without audience: %s", e)
+                    logger.warning("JWKS JWT verification failed (%s): %s. Attempting remote fallback.", token_alg, e)
+                except Exception as e:
+                    logger.warning("JWKS fetch/verification error: %s. Attempting remote fallback.", e)
+
+        # 1b. Symmetric verification via SUPABASE_JWT_SECRET (HS256)
+        if token_alg.startswith("HS") and self.jwt_secret:
+            try:
+                return self._decode_with_key(token, self.jwt_secret, [token_alg])
             except ExpiredSignatureError as e:
                 raise AuthenticationFailedError("Token has expired") from e
             except PyJWTError as e:
-                logger.warning("Local JWT verification failed: %s. Attempting remote fallback.", e)
+                logger.warning("Local HS256 JWT verification failed: %s. Attempting remote fallback.", e)
 
         # 2. Remote verification against Supabase Auth API /auth/v1/user
         if self.supabase_url:

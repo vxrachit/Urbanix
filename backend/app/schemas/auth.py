@@ -15,14 +15,6 @@ class UserLoginRequest(BaseModel):
     password: str = Field(..., min_length=1, description="User password")
 
 
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    expires_in: int | None = None
-    refresh_token: str | None = None
-    user: dict[str, Any] | None = None
-
-
 class AuthUser(BaseModel):
     """
     Authenticated user model representing the caller context.
@@ -30,13 +22,35 @@ class AuthUser(BaseModel):
     """
     id: uuid.UUID
     email: str
+    full_name: str | None = None
     is_authenticated: bool = True
-    role: str = "authenticated"  # Default Supabase role
+    role: str = "authenticated"  # "authenticated" or "admin"
     is_admin: bool = False
-    admin_role: str | None = None  # e.g. "admin", "superadmin"
+    admin_role: str | None = None  # e.g. "admin", "superadmin", "moderator"
     permissions: list[str] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int | None = None
+    refresh_token: str | None = None
+    user: AuthUser | None = None
+
+
+class SignUpUserSummary(BaseModel):
+    id: uuid.UUID | None = None
+    email: str
+    full_name: str | None = None
+    email_confirmed: bool = False
+
+
+class SignUpResponse(BaseModel):
+    status: str = "success"
+    message: str = "User registered successfully"
+    user: SignUpUserSummary
 
 
 class AdminUserCreate(BaseModel):

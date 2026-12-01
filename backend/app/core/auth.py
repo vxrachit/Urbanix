@@ -75,8 +75,29 @@ def get_current_user_optional(
         )
 
     email = str(payload.get("email") or "")
+    user_meta = payload.get("user_metadata") or {}
+    full_name = user_meta.get("full_name") or user_meta.get("name")
 
-    # Query internal admin_users table to determine administrative status and permissions
+    return build_auth_user(
+        db=db,
+        user_uuid=user_uuid,
+        email=email,
+        full_name=str(full_name) if full_name else None,
+        token_role=str(payload.get("role", "authenticated")),
+    )
+
+
+def build_auth_user(
+    db: Session,
+    user_uuid: uuid.UUID,
+    email: str,
+    full_name: str | None = None,
+    token_role: str = "authenticated",
+) -> AuthUser:
+    """
+    Resolves a verified Supabase user against the internal admin_users table
+    and returns a sanitized AuthUser object.
+    """
     stmt = select(AdminUser).where(AdminUser.user_id == user_uuid, AdminUser.is_active.is_(True))
     admin_record = db.execute(stmt).scalar_one_or_none()
 
@@ -84,6 +105,7 @@ def get_current_user_optional(
         return AuthUser(
             id=user_uuid,
             email=email or admin_record.email,
+            full_name=full_name,
             is_authenticated=True,
             role="admin",
             is_admin=True,
@@ -94,8 +116,9 @@ def get_current_user_optional(
     return AuthUser(
         id=user_uuid,
         email=email,
+        full_name=full_name,
         is_authenticated=True,
-        role=str(payload.get("role", "authenticated")),
+        role=token_role,
         is_admin=False,
         admin_role=None,
         permissions=[],

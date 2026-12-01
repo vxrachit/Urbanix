@@ -131,6 +131,10 @@ class ReportResponse(BaseModel):
     """Response payload for a report record."""
 
     id: uuid.UUID = Field(description="Unique UUID of the report.")
+    user_id: uuid.UUID | None = Field(
+        default=None,
+        description="UUID of the authenticated user who submitted the report, if any.",
+    )
     pothole_id: uuid.UUID | None = Field(
         default=None,
         description="Associated physical pothole ID, null until linked by association logic.",
@@ -173,6 +177,7 @@ class ReportResponse(BaseModel):
 
         return cls(
             id=report.id,
+            user_id=getattr(report, "user_id", None),
             pothole_id=report.pothole_id,
             source_image_id=getattr(report, "source_image_id", None),
             detection_index=getattr(report, "detection_index", None),
@@ -218,4 +223,42 @@ class NearbyReportsResponse(BaseModel):
     results: list[NearbyReportItem] = Field(
         default_factory=list,
         description="List of candidate reports ordered by distance ascending.",
+    )
+
+
+class UserReportHistoryItem(BaseModel):
+    """Report history item submitted by the authenticated user."""
+
+    id: uuid.UUID = Field(description="Unique report identifier.")
+    user_id: uuid.UUID | None = Field(default=None, description="Submitting user UUID.")
+    pothole_id: uuid.UUID | None = Field(default=None, description="Associated physical pothole ID.")
+    pothole_status: str | None = Field(
+        default=None,
+        description="Current lifecycle status of the associated pothole (e.g., active, verified, in_progress, repaired).",
+    )
+    source_image_id: uuid.UUID | None = Field(default=None, description="Parent source image UUID.")
+    detection_index: int | None = Field(default=None, description="Detection index within parent image.")
+    observed_at: datetime = Field(description="Observation timestamp.")
+    latitude: float | None = Field(default=None, description="Report latitude coordinate.")
+    longitude: float | None = Field(default=None, description="Report longitude coordinate.")
+    heading_degrees: float | None = Field(default=None, description="Camera heading in degrees [0, 360].")
+    detection_confidence: float | None = Field(default=None, description="Detection confidence score [0, 1].")
+    bounding_box: dict[str, Any] | None = Field(default=None, description="Bounding box metadata.")
+    image_url: str | None = Field(default=None, description="Storage path or URL for original image.")
+    crop_url: str | None = Field(default=None, description="Storage path or URL for cropped pothole image.")
+    model_version: str | None = Field(default=None, description="Detection model version.")
+    created_at: datetime = Field(description="Record creation timestamp.")
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class UserReportHistoryResponse(BaseModel):
+    """Paginated report history for the authenticated user."""
+
+    total: int = Field(description="Total number of reports submitted by this user.")
+    skip: int = Field(description="Pagination offset.")
+    limit: int = Field(description="Maximum items per page.")
+    results: list[UserReportHistoryItem] = Field(
+        default_factory=list,
+        description="List of user's submitted reports ordered newest first.",
     )

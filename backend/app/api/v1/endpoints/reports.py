@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_admin, get_current_user
+from app.db.models.pothole import Pothole
 from app.db.models.report import Report
 from app.db.session import get_db
 from app.schemas.association import ReportAssociationResponse
@@ -19,6 +20,9 @@ from app.schemas.report import (
     NearbyReportsResponse,
     ReportCreate,
     ReportResponse,
+    UserReportHistoryItem,
+    UserReportHistoryResponse,
+    extract_lon_lat,
 )
 from app.services.association import (
     AssociationService,
@@ -39,6 +43,95 @@ from app.services.storage import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+@router.get(
+    "/me",
+    response_model=UserReportHistoryResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get report submission history for the authenticated user",
+    description=(
+        "Returns paginated pothole reports submitted by the currently authenticated user, "
+        "ordered newest first, including the linked pothole's current status."
+    ),
+)
+def get_my_reports(
+    skip: int = Query(default=0, ge=0, description="Number of records to skip"),
+    limit: int = Query(default=20, ge=1, le=100, description="Maximum number of reports to return (max 100)"),
+    db: Session = Depends(get_db),
+    current_user: AuthUser = Depends(get_current_user),
+) -> UserReportHistoryResponse:
+    """Return report submission history for the authenticated user."""
+    if not current_user.is_authenticated:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required to view report history",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    total_stmt = select(func.count(Report.id)).where(Report.user_id == current_user.id)
+    total = db.execute(total_stmt).scalar() or 0
+
+    lat_expr = func.ST_Y(cast(Report.location, Geometry)).label("latitude")
+    lon_expr = func.ST_X(cast(Report.location, Geometry)).label("longitude")
+
+    stmt = (
+        select(
+            Report,
+            lat_expr,
+            lon_expr,
+            Pothole.status.label("pothole_status"),
+        )
+        .outerjoin(Pothole, Report.pothole_id == Pothole.id)
+        .where(Report.user_id == current_user.id)
+        .order_by(Report.observed_at.desc(), Report.created_at.desc())
+        .offset(skip)
+        .limit(limit)
+    )
+
+    try:
+        rows = db.execute(stmt).all()
+    except SQLAlchemyError:
+        logger.exception("Database error occurred while fetching user report history.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to fetch report history due to a database error.",
+        ) from None
+
+    results: list[UserReportHistoryItem] = []
+    for report, lat, lon, pothole_status in rows:
+        if lat is None or lon is None:
+            ext_lon, ext_lat = extract_lon_lat(report.location)
+            lat = lat if lat is not None else ext_lat
+            lon = lon if lon is not None else ext_lon
+
+        results.append(
+            UserReportHistoryItem(
+                id=report.id,
+                user_id=report.user_id,
+                pothole_id=report.pothole_id,
+                pothole_status=pothole_status,
+                source_image_id=getattr(report, "source_image_id", None),
+                detection_index=getattr(report, "detection_index", None),
+                observed_at=report.observed_at,
+                latitude=float(lat) if lat is not None else None,
+                longitude=float(lon) if lon is not None else None,
+                heading_degrees=report.heading_degrees,
+                detection_confidence=report.detection_confidence,
+                bounding_box=report.bounding_box,
+                image_url=report.image_url,
+                crop_url=report.crop_url,
+                model_version=report.model_version,
+                created_at=report.created_at,
+            )
+        )
+
+    return UserReportHistoryResponse(
+        total=total,
+        skip=skip,
+        limit=limit,
+        results=results,
+    )
 
 
 @router.get(

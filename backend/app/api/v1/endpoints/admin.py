@@ -92,16 +92,25 @@ def admin_login(
             detail="Access denied: this account does not have administrative privileges",
         )
 
-    # Attach admin role into user payload
-    user_info["admin_role"] = admin_record.role
-    user_info["permissions"] = admin_record.permissions or []
+    user_meta = user_info.get("user_metadata") or {}
+    full_name = user_meta.get("full_name") or user_meta.get("name")
+    sanitized_admin = AuthUser(
+        id=user_uuid,
+        email=str(user_info.get("email") or admin_record.email),
+        full_name=str(full_name) if full_name else None,
+        is_authenticated=True,
+        role="admin",
+        is_admin=True,
+        admin_role=admin_record.role,
+        permissions=list(admin_record.permissions) if admin_record.permissions else [],
+    )
 
     return TokenResponse(
         access_token=tokens.get("access_token", ""),
         token_type=tokens.get("token_type", "bearer"),
         expires_in=tokens.get("expires_in"),
         refresh_token=tokens.get("refresh_token"),
-        user=user_info,
+        user=sanitized_admin,
     )
 
 

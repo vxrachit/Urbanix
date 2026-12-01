@@ -111,6 +111,7 @@ class PipelineService:
         longitude: float,
         observed_at: datetime | None = None,
         heading_degrees: float | None = None,
+        user_id: uuid.UUID | None = None,
     ) -> PipelineProcessResponse:
         """
         Orchestrates full processing pipeline for a single uploaded road image.
@@ -181,6 +182,7 @@ class PipelineService:
                 report = Report(
                     id=report_id,
                     pothole_id=None,
+                    user_id=user_id,
                     source_image_id=primary_id,
                     detection_index=idx,
                     observed_at=observed_at,
@@ -276,6 +278,7 @@ class PipelineService:
         longitude: float,
         observed_at: datetime | None = None,
         heading_degrees: float | None = None,
+        user_id: uuid.UUID | None = None,
     ) -> Iterator[dict[str, Any]]:
         """
         Yields real-time NDJSON event dictionaries corresponding to each execution milestone.
@@ -608,6 +611,7 @@ class PipelineService:
                 report = Report(
                     id=report_id,
                     pothole_id=None,
+                    user_id=user_id,
                     source_image_id=primary_id,
                     detection_index=idx,
                     observed_at=observed_at,

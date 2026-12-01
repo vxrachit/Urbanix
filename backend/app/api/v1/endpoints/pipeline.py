@@ -93,6 +93,7 @@ async def process_image(
             ) from None
 
     # 3. Execute pipeline orchestration
+    user_id = current_user.id if current_user and current_user.is_authenticated else None
     try:
         return service.process_image(
             db=db,
@@ -102,6 +103,7 @@ async def process_image(
             longitude=longitude,
             observed_at=dt_observed_at,
             heading_degrees=heading_degrees,
+            user_id=user_id,
         )
     except InvalidImageError as exc:
         raise HTTPException(
@@ -229,6 +231,8 @@ async def process_image_stream(
                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
             )
 
+    user_id = current_user.id if current_user and current_user.is_authenticated else None
+
     def event_generator():
         try:
             for event in service.process_image_events(
@@ -239,6 +243,7 @@ async def process_image_stream(
                 longitude=longitude,
                 observed_at=dt_observed_at,
                 heading_degrees=heading_degrees,
+                user_id=user_id,
             ):
                 yield json.dumps(event) + "\n"
         except Exception:
