@@ -301,9 +301,24 @@ def list_potholes(
     query = query.order_by(Pothole.updated_at.desc()).offset(skip).limit(limit)
 
     rows = db.execute(query).all()
+    pothole_ids = [p.id for p, *_ in rows]
+
+    # Fetch 1 representative report (with image) per pothole in a single query
+    rep_by_pothole: dict[uuid.UUID, Report] = {}
+    if pothole_ids:
+        rep_stmt = (
+            select(Report)
+            .where(Report.pothole_id.in_(pothole_ids))
+            .order_by(Report.image_url.is_(None), Report.observed_at.desc())
+        )
+        for rep in db.execute(rep_stmt).scalars().all():
+            if rep.pothole_id and rep.pothole_id not in rep_by_pothole:
+                rep_by_pothole[rep.pothole_id] = rep
+
     results = []
     for p, report_count, first_dt, last_dt in rows:
         cnt = int(report_count or 0)
+        rep = rep_by_pothole.get(p.id)
         results.append({
             "id": str(p.id),
             "detection_count": cnt,
@@ -312,6 +327,11 @@ def list_potholes(
             "last_seen_at": (last_dt or p.updated_at).isoformat() if (last_dt or p.updated_at) else None,
             "status": p.status,
             "merged_into_id": str(p.merged_into_id) if p.merged_into_id else None,
+            "representative_report_id": str(rep.id) if rep else None,
+            "image_url": rep.image_url if rep else None,
+            "crop_url": rep.crop_url if rep else None,
+            "bounding_box": rep.bounding_box if rep else None,
+            "detection_confidence": rep.detection_confidence if rep else None,
         })
     return results
 
