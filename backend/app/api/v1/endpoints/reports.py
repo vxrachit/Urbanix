@@ -4,7 +4,7 @@ from typing import Annotated
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from geoalchemy2 import Geography, Geometry
 from geoalchemy2.elements import WKTElement
 from sqlalchemy import cast, func, select
@@ -650,3 +650,38 @@ def get_survey_annotated_video(survey_id: str) -> FileResponse:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid survey_id.")
     path = _resolve_safe_survey_asset(Path("logs"), f"annotated_{survey_id}.mp4")
     return FileResponse(path, media_type="video/mp4", filename=f"annotated_{survey_id}.mp4")
+
+
+@router.get(
+    "/{report_id}/image",
+    summary="Serve original or cropped image for a report",
+)
+def get_report_image(
+    report_id: uuid.UUID,
+    kind: str = Query(default="original", pattern="^(original|crop)$"),
+    db: Session = Depends(get_db),
+    storage_service: SupabaseStorageService = Depends(get_storage_service),
+) -> Response:
+    report = db.get(Report, report_id)
+    if report is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not found.")
+
+    object_path = report.crop_url if kind == "crop" else report.image_url
+    if not object_path:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not available for this report.")
+
+    # 1. Local survey disk path
+    if object_path.startswith("local_surveys/"):
+        rel = object_path[len("local_surveys/"):]
+        parts = [p for p in rel.split("/") if p]
+        local_file = _resolve_safe_survey_asset(Path("local_surveys"), *parts)
+        return FileResponse(local_file, media_type="image/jpeg")
+
+    # 2. Supabase private storage
+    try:
+        img_bytes = storage_service.download_file(object_path)
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found in storage.") from None
+
+    media_type = "image/png" if object_path.lower().endswith(".png") else "image/webp" if object_path.lower().endswith(".webp") else "image/jpeg"
+    return Response(content=img_bytes, media_type=media_type)
