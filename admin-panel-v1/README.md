@@ -22,7 +22,7 @@ Operational admin console for the **Urbanix** pothole detection, geospatial dedu
 ## Development
 
 ```bash
-cd "admin dashboard"
+cd admin-panel-v1
 cp .env.example .env.local
 npm install
 npm run dev
