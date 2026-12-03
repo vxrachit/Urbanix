@@ -1,6 +1,6 @@
 """
-Urbanix Local GPU Inference Microservice (`web.vxrachit.is-a.dev`)
-Runs on local workstation (e.g. RTX 5060) behind Cloudflared Tunnel:
+Urbanix Local GPU Inference Microservice
+Runs on local workstation (e.g. RTX 5060) on port 8001:
     uvicorn local_inference_server:app --host 127.0.0.1 --port 8001
 """
 
@@ -209,3 +209,9 @@ async def infer_frame(
     iou: Annotated[float, Form()] = DEFAULT_IOU,
 ) -> dict[str, Any]:
     return await infer_batch(frames=[frame], conf=conf, imgsz=imgsz, iou=iou)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="127.0.0.1", port=8001)

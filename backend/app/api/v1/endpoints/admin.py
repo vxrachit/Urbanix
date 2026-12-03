@@ -286,23 +286,30 @@ def list_potholes(
     db: Session = Depends(get_db),
     current_admin: AuthUser = Depends(get_current_admin),
 ) -> list[dict[str, Any]]:
-    query = select(Pothole)
+    query = (
+        select(
+            Pothole,
+            func.count(Report.id).label("report_count"),
+            func.min(Report.observed_at).label("first_detected_at"),
+            func.max(Report.observed_at).label("last_seen_at"),
+        )
+        .outerjoin(Report, Report.pothole_id == Pothole.id)
+        .group_by(Pothole.id)
+    )
     if not include_merged:
         query = query.where(Pothole.merged_into_id.is_(None))
-    query = query.order_by(Pothole.last_seen_at.desc()).offset(skip).limit(limit)
+    query = query.order_by(Pothole.updated_at.desc()).offset(skip).limit(limit)
 
-    potholes = db.execute(query).scalars().all()
+    rows = db.execute(query).all()
     results = []
-    for p in potholes:
-        report_count = db.execute(
-            select(func.count(Report.id)).where(Report.pothole_id == p.id)
-        ).scalar() or 0
+    for p, report_count, first_dt, last_dt in rows:
+        cnt = int(report_count or 0)
         results.append({
             "id": str(p.id),
-            "detection_count": p.detection_count,
-            "report_count": report_count,
-            "first_detected_at": p.first_detected_at.isoformat() if p.first_detected_at else None,
-            "last_seen_at": p.last_seen_at.isoformat() if p.last_seen_at else None,
+            "detection_count": cnt,
+            "report_count": cnt,
+            "first_detected_at": (first_dt or p.created_at).isoformat() if (first_dt or p.created_at) else None,
+            "last_seen_at": (last_dt or p.updated_at).isoformat() if (last_dt or p.updated_at) else None,
             "status": p.status,
             "merged_into_id": str(p.merged_into_id) if p.merged_into_id else None,
         })
