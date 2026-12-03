@@ -5,8 +5,8 @@ Operational admin console for the **Urbanix** pothole detection, geospatial dedu
 ## Architecture
 
 - **Framework**: Next.js (App Router, TypeScript, Tailwind CSS v4)
-- **Backend Proxy**: `src/app/api/proxy/[...path]/route.ts` forwards requests server-side to `URBANIX_API_BASE_URL` (defaults to `https://urbanix-api.vxrachit.is-a.dev`), avoiding browser CORS restrictions and supporting JSON, multipart uploads, binary survey media, and NDJSON streaming.
-- **Auth**: Supports administrator credential login (`POST /api/v1/admin/login`) and direct Supabase Bearer JWT verification (`GET /api/v1/admin/me`).
+- **Backend Proxy**: `src/app/api/proxy/[...path]/route.ts` forwards requests server-side to `URBANIX_API_BASE_URL` (configured via `.env.local`), avoiding browser CORS restrictions and keeping the backend URL private from client bundles.
+- **Auth**: Administrator email/password login (`POST /api/v1/admin/login`) verified against `GET /api/v1/admin/me`.
 
 ## Pages & Real Backend Integrations
 

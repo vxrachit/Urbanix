@@ -222,9 +222,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Menu className="h-4 w-4" />
             </button>
             <div className="hidden sm:flex items-center gap-2 text-xs text-slate-400">
-              <span className="font-mono text-slate-500">Backend:</span>
-              <span className="font-mono text-slate-300">
-                urbanix-api.vxrachit.is-a.dev
+              <span className="font-medium text-slate-300">
+                Urbanix Operations Console
               </span>
             </div>
           </div>

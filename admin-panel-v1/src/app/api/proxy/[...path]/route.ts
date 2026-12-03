@@ -1,10 +1,9 @@
 import { NextRequest } from "next/server";
 
-const DEFAULT_API_BASE_URL = "https://urbanix-api.vxrachit.is-a.dev";
-
-function getUpstreamBaseUrl(): string {
-  const configured = process.env.URBANIX_API_BASE_URL || process.env.NEXT_PUBLIC_API_BASE_URL;
-  return (configured || DEFAULT_API_BASE_URL).replace(/\/+$/, "");
+function getUpstreamBaseUrl(): string | null {
+  const configured = process.env.URBANIX_API_BASE_URL;
+  if (!configured || !configured.trim()) return null;
+  return configured.trim().replace(/\/+$/, "");
 }
 
 const ALLOWED_PREFIXES = ["health", "api/"];
@@ -24,6 +23,12 @@ async function proxyRequest(
   }
 
   const upstreamBase = getUpstreamBaseUrl();
+  if (!upstreamBase) {
+    return Response.json(
+      { detail: "Server configuration error: URBANIX_API_BASE_URL is not configured." },
+      { status: 500 }
+    );
+  }
   const search = req.nextUrl.search;
   const targetUrl = `${upstreamBase}/${joinedPath}${search}`;
 

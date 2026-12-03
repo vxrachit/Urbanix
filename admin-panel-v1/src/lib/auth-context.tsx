@@ -10,7 +10,6 @@ interface AuthContextValue {
   loading: boolean;
   error: string | null;
   loginWithCredentials: (email: string, password: string) => Promise<AuthUser>;
-  loginWithToken: (bearerToken: string) => Promise<AuthUser>;
   logout: () => void;
   refreshUser: () => Promise<void>;
 }
@@ -74,22 +73,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return res.user;
   }, []);
 
-  const loginWithToken = useCallback(
-    async (bearerToken: string) => {
-      setError(null);
-      const cleanToken = bearerToken.replace(/^Bearer\s+/i, "").trim();
-      if (!cleanToken) {
-        throw new ApiError(400, "Please enter a valid JWT Bearer token");
-      }
-      const verified = await verifySession(cleanToken);
-      setStoredToken(cleanToken);
-      setToken(cleanToken);
-      setUser(verified);
-      return verified;
-    },
-    [verifySession]
-  );
-
   const logout = useCallback(() => {
     setStoredToken(null);
     setToken(null);
@@ -116,7 +99,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         error,
         loginWithCredentials,
-        loginWithToken,
         logout,
         refreshUser,
       }}

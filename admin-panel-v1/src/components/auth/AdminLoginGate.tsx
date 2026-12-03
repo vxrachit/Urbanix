@@ -5,10 +5,8 @@ import {
   Activity,
   AlertCircle,
   Cpu,
-  KeyRound,
   Lock,
   Mail,
-  ShieldCheck,
 } from "lucide-react";
 import { ApiError, urbanixApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -16,11 +14,9 @@ import type { DetectorHealthResponse, HealthStatus } from "@/lib/types";
 import { Badge, statusTone } from "@/components/ui/Badge";
 
 export function AdminLoginGate() {
-  const { loginWithCredentials, loginWithToken } = useAuth();
-  const [mode, setMode] = useState<"credentials" | "token">("credentials");
+  const { loginWithCredentials } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [bearerToken, setBearerToken] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,11 +37,7 @@ export function AdminLoginGate() {
     setError(null);
     setSubmitting(true);
     try {
-      if (mode === "credentials") {
-        await loginWithCredentials(email.trim(), password);
-      } else {
-        await loginWithToken(bearerToken);
-      }
+      await loginWithCredentials(email.trim(), password);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.detail);
@@ -112,94 +104,39 @@ export function AdminLoginGate() {
 
         {/* Login Card */}
         <div className="rounded-2xl border border-white/[0.09] bg-[#0f1624]/95 p-6 shadow-2xl backdrop-blur-xl">
-          <div className="mb-5 grid grid-cols-2 rounded-xl border border-white/[0.06] bg-[#090d16] p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setMode("credentials");
-                setError(null);
-              }}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition ${
-                mode === "credentials"
-                  ? "bg-white/[0.08] text-slate-100 shadow-sm"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Admin Login
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("token");
-                setError(null);
-              }}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition ${
-                mode === "token"
-                  ? "bg-white/[0.08] text-slate-100 shadow-sm"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <KeyRound className="h-3.5 w-3.5" />
-              Bearer JWT
-            </button>
-          </div>
-
           <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === "credentials" ? (
-              <>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-300">
-                    Administrator Email
-                  </label>
-                  <div className="relative">
-                    <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="admin@urbanix.local"
-                      className="w-full rounded-xl border border-white/[0.1] bg-[#090d16] py-2.5 pl-9 pr-3.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-300">
-                    Password
-                  </label>
-                  <div className="relative">
-                    <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                    <input
-                      type="password"
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••••••"
-                      className="w-full rounded-xl border border-white/[0.1] bg-[#090d16] py-2.5 pl-9 pr-3.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
-                    />
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">
-                  Supabase Admin JWT Token
-                </label>
-                <textarea
-                  rows={4}
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                Administrator Email
+              </label>
+              <div className="relative">
+                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                <input
+                  type="email"
                   required
-                  value={bearerToken}
-                  onChange={(e) => setBearerToken(e.target.value)}
-                  placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                  className="w-full rounded-xl border border-white/[0.1] bg-[#090d16] p-3 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="admin@urbanix.local"
+                  className="w-full rounded-xl border border-white/[0.1] bg-[#090d16] py-2.5 pl-9 pr-3.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
                 />
-                <p className="mt-1.5 text-[11px] text-slate-500">
-                  Verified strictly against{" "}
-                  <code className="text-slate-300">GET /api/v1/admin/me</code>.
-                </p>
               </div>
-            )}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                Password
+              </label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  className="w-full rounded-xl border border-white/[0.1] bg-[#090d16] py-2.5 pl-9 pr-3.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
+                />
+              </div>
+            </div>
 
             {error && (
               <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
@@ -217,13 +154,6 @@ export function AdminLoginGate() {
             </button>
           </form>
         </div>
-
-        <p className="text-center text-xs text-slate-500">
-          Connected to{" "}
-          <span className="font-mono text-slate-400">
-            urbanix-api.vxrachit.is-a.dev
-          </span>
-        </p>
       </div>
     </div>
   );
