@@ -283,5 +283,58 @@ class Settings:
         val = os.getenv("AUTH_REQUIRED", "true").lower()
         return val in ("1", "true", "yes", "on")
 
+    # Local GPU Tunnel & Video Survey Pipeline Configuration
+    @property
+    def LOCAL_INFER_URL(self) -> str:
+        return os.getenv("LOCAL_INFER_URL", "https://web.vxrachit.is-a.dev/infer/batch").rstrip("/")
+
+    @property
+    def LOCAL_INFER_HEALTH_URL(self) -> str:
+        explicit = os.getenv("LOCAL_INFER_HEALTH_URL")
+        if explicit:
+            return explicit.rstrip("/")
+        infer_url = self.LOCAL_INFER_URL
+        if infer_url.endswith("/infer/batch"):
+            return infer_url[: -len("/infer/batch")] + "/health"
+        if infer_url.endswith("/infer/frame"):
+            return infer_url[: -len("/infer/frame")] + "/health"
+        return infer_url + "/health"
+
+    @property
+    def LOCAL_INFER_API_KEY(self) -> str:
+        return os.getenv("LOCAL_INFER_API_KEY") or os.getenv("LOCAL_INFER_SECRET", "")
+
+    @property
+    def VIDEO_INFER_BATCH_SIZE(self) -> int:
+        val = os.getenv("VIDEO_INFER_BATCH_SIZE", "12")
+        try:
+            return max(1, int(val))
+        except ValueError:
+            raise ValueError(f"Invalid int for VIDEO_INFER_BATCH_SIZE: {val}")
+
+    @property
+    def VIDEO_INFER_CONF(self) -> float:
+        val = os.getenv("VIDEO_INFER_CONF", "0.378")
+        try:
+            return float(val)
+        except ValueError:
+            raise ValueError(f"Invalid float for VIDEO_INFER_CONF: {val}")
+
+    @property
+    def VIDEO_INFER_IMGSZ(self) -> int:
+        val = os.getenv("VIDEO_INFER_IMGSZ", "832")
+        try:
+            return int(val)
+        except ValueError:
+            raise ValueError(f"Invalid int for VIDEO_INFER_IMGSZ: {val}")
+
+    @property
+    def VIDEO_INFER_TIMEOUT_SECONDS(self) -> float:
+        val = os.getenv("VIDEO_INFER_TIMEOUT_SECONDS", "30.0")
+        try:
+            return float(val)
+        except ValueError:
+            raise ValueError(f"Invalid float for VIDEO_INFER_TIMEOUT_SECONDS: {val}")
+
 
 settings = Settings()

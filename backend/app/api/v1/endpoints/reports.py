@@ -1,8 +1,10 @@
 import logging
+from pathlib import Path
 from typing import Annotated
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import FileResponse
 from geoalchemy2 import Geography, Geometry
 from geoalchemy2.elements import WKTElement
 from sqlalchemy import cast, func, select
@@ -24,6 +26,18 @@ from app.schemas.report import (
     UserReportHistoryResponse,
     extract_lon_lat,
 )
+from app.schemas.video_survey import VideoSurveyResponse
+from app.services.remote_detector import (
+    RemoteDetectorAuthError,
+    RemoteDetectorError,
+    RemoteDetectorOfflineError,
+)
+from app.services.video_service import (
+    VideoSurveyError,
+    VideoSurveyService,
+    get_video_survey_service,
+)
+from app.services.video_sync import VideoSyncError
 from app.services.association import (
     AssociationService,
     InvalidAssociationConfigError,
@@ -498,3 +512,141 @@ async def upload_report_images(
         ) from None
 
     return ReportResponse.from_db_model(report)
+
+
+@router.post(
+    "/video-survey",
+    response_model=VideoSurveyResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Process synchronized road video and 1-Hz GPS telemetry survey",
+    description=(
+        "Accepts an .mp4 road video and 1-Hz telemetry.csv, samples frames at sample_fps, "
+        "linearly interpolates GPS per frame, offloads batched YOLO11m inference to the local "
+        "GPU tunnel, runs spatial-temporal-visual duplicate association, and returns canonical incidents."
+    ),
+)
+async def submit_video_survey(
+    video: Annotated[UploadFile, File(description="Road survey .mp4 video file")],
+    telemetry: Annotated[UploadFile, File(description="1-Hz GPS telemetry .csv file")],
+    user_id: Annotated[str, Form(description="Submitting user UUID or 'anonymous'")] = "anonymous",
+    sample_fps: Annotated[float, Form(gt=0.0, le=60.0, description="Frame sampling rate in FPS")] = 5.0,
+    db: Session = Depends(get_db),
+    video_service: VideoSurveyService = Depends(get_video_survey_service),
+    current_user: AuthUser = Depends(get_current_user),
+) -> VideoSurveyResponse:
+    """Process a synchronized road video + GPS telemetry survey."""
+    resolved_user_id: uuid.UUID | None = None
+    if user_id and user_id.lower() != "anonymous":
+        try:
+            resolved_user_id = uuid.UUID(user_id)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="user_id must be a valid UUID or 'anonymous'.",
+            ) from None
+    elif current_user and current_user.is_authenticated:
+        resolved_user_id = current_user.id
+
+    try:
+        video_bytes = await video.read()
+        telemetry_bytes = await telemetry.read()
+    except Exception as exc:
+        logger.error("Failed to read video survey uploads: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Failed to read uploaded video or telemetry file.",
+        ) from None
+
+    try:
+        return await video_service.process_video_survey(
+            db=db,
+            video_bytes=video_bytes,
+            telemetry_bytes=telemetry_bytes,
+            user_id=resolved_user_id,
+            sample_fps=sample_fps,
+        )
+    except RemoteDetectorOfflineError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from None
+    except RemoteDetectorAuthError as exc:
+        logger.error("Remote GPU tunnel auth error: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from None
+    except (VideoSyncError, VideoSurveyError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from None
+    except RemoteDetectorError as exc:
+        logger.error("Remote detector error: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from None
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Database error occurred while processing video survey.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to process video survey due to a database error.",
+        ) from None
+
+
+def _resolve_safe_survey_asset(base_dir: Path, *parts: str) -> Path:
+    """Safely resolves a local survey media file and prevents path traversal."""
+    for part in parts:
+        if not part or ".." in part or "/" in part or "\\" in part:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid asset path parameter.",
+            )
+    resolved_base = base_dir.resolve()
+    target = (resolved_base / Path(*parts)).resolve()
+    if not target.is_relative_to(resolved_base) or not target.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Survey media asset not found.",
+        )
+    return target
+
+
+@router.get(
+    "/video-survey/{survey_id}/annotated-frames/{filename}",
+    summary="Serve an annotated frame JPEG with bounding boxes drawn",
+)
+def get_survey_annotated_frame(survey_id: str, filename: str) -> FileResponse:
+    path = _resolve_safe_survey_asset(Path("local_surveys"), survey_id, "annotated_frames", filename)
+    return FileResponse(path, media_type="image/jpeg")
+
+
+@router.get(
+    "/video-survey/{survey_id}/frames/{filename}",
+    summary="Serve a raw sampled frame JPEG from a video survey",
+)
+def get_survey_raw_frame(survey_id: str, filename: str) -> FileResponse:
+    path = _resolve_safe_survey_asset(Path("local_surveys"), survey_id, "frames", filename)
+    return FileResponse(path, media_type="image/jpeg")
+
+
+@router.get(
+    "/video-survey/{survey_id}/crops/{filename}",
+    summary="Serve a cropped pothole JPEG from a video survey",
+)
+def get_survey_crop(survey_id: str, filename: str) -> FileResponse:
+    path = _resolve_safe_survey_asset(Path("local_surveys"), survey_id, "crops", filename)
+    return FileResponse(path, media_type="image/jpeg")
+
+
+@router.get(
+    "/video-survey/{survey_id}/annotated-video",
+    summary="Serve the full annotated .mp4 video for a survey",
+)
+def get_survey_annotated_video(survey_id: str) -> FileResponse:
+    if not survey_id or ".." in survey_id or "/" in survey_id or "\\" in survey_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid survey_id.")
+    path = _resolve_safe_survey_asset(Path("logs"), f"annotated_{survey_id}.mp4")
+    return FileResponse(path, media_type="video/mp4", filename=f"annotated_{survey_id}.mp4")
